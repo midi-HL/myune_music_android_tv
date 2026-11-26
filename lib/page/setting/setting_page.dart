@@ -31,62 +31,10 @@ class _SettingPageState extends State<SettingPage> {
         Container(
           width: 150,
           color: Colors.transparent,
-          child: Column(
-            children: [
-              _SettingNavItem(
-                index: 0,
-                title: '常规',
-                icon: Icons.settings_outlined,
-                isSelected: _selectedIndex == 0,
-                onTap: () => setState(() => _selectedIndex = 0),
-              ),
-              _SettingNavItem(
-                index: 1,
-                title: '个性化',
-                icon: Icons.palette_outlined,
-                isSelected: _selectedIndex == 1,
-                onTap: () => setState(() => _selectedIndex = 1),
-              ),
-              _SettingNavItem(
-                index: 2,
-                title: '播放页',
-                icon: Icons.play_circle_outline,
-                isSelected: _selectedIndex == 2,
-                onTap: () => setState(() => _selectedIndex = 2),
-              ),
-              _SettingNavItem(
-                index: 3,
-                title: '播放设置',
-                icon: Icons.volume_up_outlined,
-                isSelected: _selectedIndex == 3,
-                onTap: () => setState(() => _selectedIndex = 3),
-              ),
-              // Android 没有全局快捷键；隐藏入口，避免 hotkey_manager 原生调用崩溃。
-              if (!Platform.isAndroid)
-                _SettingNavItem(
-                  index: 4,
-                  title: '快捷键',
-                  icon: Icons.keyboard_outlined,
-                  isSelected: _selectedIndex == 4,
-                  onTap: () => setState(() => _selectedIndex = 4),
-                ),
-              _SettingNavItem(
-                index: 5,
-                title: '高级',
-                icon: Icons.construction_outlined,
-                isSelected: _selectedIndex == 5,
-                onTap: () => setState(() => _selectedIndex = 5),
-              ),
-              // TV 专属设置：手柄图标、10-foot 画面、按键学习与键位速查。
-              if (Platform.isAndroid)
-                _SettingNavItem(
-                  index: 6,
-                  title: '电视与输入',
-                  icon: Icons.gamepad_outlined,
-                  isSelected: _selectedIndex == 6,
-                  onTap: () => setState(() => _selectedIndex = 6),
-                ),
-            ],
+          child: SettingsCategoryNavigation(
+            selectedIndex: _selectedIndex,
+            isAndroid: Platform.isAndroid,
+            onSelected: (index) => setState(() => _selectedIndex = index),
           ),
         ),
         // 垂直分割线
@@ -133,6 +81,49 @@ class _SettingPageState extends State<SettingPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The category column must remain reachable on short screens and large UI scales.
+class SettingsCategoryNavigation extends StatelessWidget {
+  const SettingsCategoryNavigation({
+    super.key,
+    required this.selectedIndex,
+    required this.isAndroid,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final bool isAndroid;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(int index, String title, IconData icon) => _SettingNavItem(
+      index: index,
+      title: title,
+      icon: icon,
+      isSelected: selectedIndex == index,
+      onTap: () => onSelected(index),
+    );
+
+    return SizedBox(
+      height: double.infinity,
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            item(0, '常规', Icons.settings_outlined),
+            item(1, '个性化', Icons.palette_outlined),
+            item(2, '播放页', Icons.play_circle_outline),
+            item(3, '播放设置', Icons.volume_up_outlined),
+            // Android 没有全局快捷键；保留原来的平台入口。
+            if (!isAndroid) item(4, '快捷键', Icons.keyboard_outlined),
+            item(5, '高级', Icons.construction_outlined),
+            if (isAndroid) item(6, '电视与输入', Icons.gamepad_outlined),
+          ],
+        ),
+      ),
     );
   }
 }

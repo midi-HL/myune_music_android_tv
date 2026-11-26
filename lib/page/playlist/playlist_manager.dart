@@ -7,6 +7,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class PlaylistManager {
+  PlaylistManager({Future<Directory> Function()? documentsDirectory})
+    : _documentsDirectory =
+          documentsDirectory ?? getApplicationDocumentsDirectory;
+
+  final Future<Directory> Function() _documentsDirectory;
+  Future<void> _playlistWrites = Future<void>.value();
+  bool _preserveOrphanSongFiles = false;
   Future<void> _playbackWrites = Future<void>.value();
 
   Future<void> _queuePlaybackWrite(Future<void> Function() operation) {
@@ -25,6 +32,8 @@ class PlaylistManager {
     });
   }
   static const String _playlistMetadataFileName = 'playlists_metadata.json';
+  static const String _playlistRecoveryMarkerFileName =
+      'playlists_recovery_required';
   static const String _songsSubdirectory = 'playlist_songs';
   static const String _allSongsOrderFileName = 'all_songs_order.json';
   static const String _artistSortOrderFileName = 'artist_sort_order.json';
@@ -34,7 +43,7 @@ class PlaylistManager {
 
   Future<String> _getLocalPath() async {
     // 文档目录
-    final appDocDir = await getApplicationDocumentsDirectory();
+    final appDocDir = await _documentsDirectory();
     final appDir = Directory(
       p.join(appDocDir.path, 'myune_music', 'list_data'),
     );
@@ -174,10 +183,34 @@ class PlaylistManager {
   }
 
   Future<List<Playlist>> loadPlaylists() async {
-    final List<Playlist> loadedPlaylists = [];
     try {
       final metadataFile = await _getMetadataFile();
-      if (!await metadataFile.exists()) {
+      if (await File(p.join(
+        metadataFile.parent.path, _playlistRecoveryMarkerFileName,
+      )).exists()) {
+        _preserveOrphanSongFiles = true;
+      }
+      final loadedPlaylists = await _readWithBackup(
+        metadataFile,
+        _decodePlaylistMetadata,
+        onRecovery: () => _preserveOrphanSongFiles = true,
+      );
+      if (loadedPlaylists == null) {
+        final songsDir = Directory(
+          p.join(metadataFile.parent.path, _songsSubdirectory),
+        );
+        final hasSavedSongs = await songsDir.exists() &&
+            await songsDir.list().any(
+              (entity) => entity is File && entity.path.endsWith('.json'),
+            );
+        final hasMetadata = await metadataFile.exists() ||
+            await File('${metadataFile.path}.bak').exists();
+        if (hasMetadata || hasSavedSongs) {
+          // Keep damaged files and orphaned song lists available for recovery.
+          // Saving a default list here used to delete every old song file.
+          _preserveOrphanSongFiles = true;
+          return [Playlist(name: '收藏', isDefault: true)];
+        }
         // 如果元数据文件不存在，则创建默认歌单并保存
         final List<Playlist> defaultPlaylists = [
           Playlist(name: '收藏', isDefault: true),
@@ -187,78 +220,153 @@ class PlaylistManager {
         return defaultPlaylists;
       }
 
-      final contents = await metadataFile.readAsString();
-      final List<dynamic> jsonList = jsonDecode(contents);
-
-      for (final json in jsonList) {
-        final playlist = Playlist.fromJson(json);
+      for (final playlist in loadedPlaylists) {
         try {
           final songFile = await _getSongFile(playlist.id);
-          if (await songFile.exists()) {
-            final songContents = await songFile.readAsString();
-            // 将 JSON 数组反序列化为 List<String>
-            playlist.songFilePaths = (jsonDecode(songContents) as List<dynamic>)
-                .map((e) => e.toString())
-                .toList();
-          } else {
-            // 如果歌曲文件不存在，则将歌曲列表初始化为空
-            playlist.songFilePaths = [];
-          }
+          playlist.songFilePaths =
+              await _readWithBackup(songFile, _decodeSongPaths) ?? [];
         } catch (e) {
           playlist.songFilePaths = [];
         }
-        loadedPlaylists.add(playlist);
       }
       return loadedPlaylists;
     } catch (e) {
-      // 如果主加载过程出现任何错误，则回退到默认歌单并重新保存以确保数据一致性
-      final List<Playlist> defaultPlaylists = [
-        Playlist(name: '默认歌单', isDefault: true),
-      ];
-      await savePlaylists(defaultPlaylists);
-      return defaultPlaylists;
+      _preserveOrphanSongFiles = true;
+      return [Playlist(name: '收藏', isDefault: true)];
     }
   }
 
-  Future<void> savePlaylists(List<Playlist> playlists) async {
-    try {
-      // 保存歌单元数据
-      final metadataFile = await _getMetadataFile();
-      final List<Map<String, dynamic>> metadataJsonList = playlists
-          .map((playlist) => playlist.toJson()) // 调用 toJson 只包含 ID
+  static List<Playlist> _decodePlaylistMetadata(String contents) =>
+      (jsonDecode(contents) as List<dynamic>)
+          .map((json) => Playlist.fromJson(json as Map<String, dynamic>))
           .toList();
-      await metadataFile.writeAsString(jsonEncode(metadataJsonList));
 
-      // 保存每个歌单的歌曲路径文件
-      final existingSongFileIds = <String>{}; // 用于追踪当前存在的歌单ID
-      for (final playlist in playlists) {
-        final songFile = await _getSongFile(playlist.id);
-        await songFile.writeAsString(
-          jsonEncode(playlist.songFilePaths),
-        ); // 将歌曲路径列表保存到文件
-        existingSongFileIds.add(playlist.id);
+  static List<String> _decodeSongPaths(String contents) =>
+      (jsonDecode(contents) as List<dynamic>)
+          .map((value) => value.toString())
+          .toList();
+
+  Future<T?> _readWithBackup<T>(
+    File file,
+    T Function(String) decode, {
+    void Function()? onRecovery,
+  }) async {
+    final candidates = [file, File('${file.path}.bak')];
+    for (var index = 0; index < candidates.length; index++) {
+      final candidate = candidates[index];
+      try {
+        if (await candidate.exists()) {
+          if (index > 0) onRecovery?.call();
+          return decode(await candidate.readAsString());
+        }
+      } catch (_) {
+        onRecovery?.call();
+        // Try the last completed version without modifying the damaged copy.
       }
+    }
+    return null;
+  }
 
-      // 清理已删除歌单的歌曲路径文件
-      final path = await _getLocalPath();
-      final songsDir = Directory('$path/$_songsSubdirectory');
-      if (await songsDir.exists()) {
-        await for (final entity in songsDir.list()) {
-          // 遍历目录中的所有文件
-          if (entity is File && entity.path.endsWith('.json')) {
-            // 提取文件名为歌单 ID
-            final id = entity.uri.pathSegments.last.replaceAll('.json', '');
-            // 如果这个 ID 不在当前歌单列表中，则删除对应的歌曲文件
-            if (!existingSongFileIds.contains(id)) {
-              await entity.delete();
+  Future<void> _replaceFile(File file, String contents) async {
+    final temporary = File('${file.path}.tmp');
+    try {
+      await temporary.writeAsString(contents, flush: true);
+      await temporary.rename(file.path);
+    } finally {
+      if (await temporary.exists()) await temporary.delete();
+    }
+  }
+
+  Future<void> _writeWithBackup<T>(
+    File file,
+    String contents,
+    T Function(String) decode,
+  ) async {
+    if (await file.exists()) {
+      final previous = await file.readAsString();
+      var valid = false;
+      try {
+        decode(previous);
+        valid = true;
+      } catch (_) {}
+      final File preserved;
+      if (valid) {
+        preserved = File('${file.path}.bak');
+      } else {
+        var suffix = 0;
+        var target = File('${file.path}.corrupt');
+        while (await target.exists()) {
+          target = File('${file.path}.corrupt.${++suffix}');
+        }
+        preserved = target;
+      }
+      await _replaceFile(preserved, previous);
+    }
+    await _replaceFile(file, contents);
+  }
+
+  Future<void> savePlaylists(List<Playlist> playlists) {
+    // Capture before the first await; callers keep mutating these same objects.
+    final metadata = jsonEncode(playlists.map((item) => item.toJson()).toList());
+    final songs = {
+      for (final playlist in playlists)
+        playlist.id: jsonEncode(List<String>.from(playlist.songFilePaths)),
+    };
+    final result = _playlistWrites.then<void>((_) async {
+      try {
+        final metadataFile = await _getMetadataFile();
+        final recoveryMarker = File(p.join(
+          metadataFile.parent.path, _playlistRecoveryMarkerFileName,
+        ));
+        if (await recoveryMarker.exists()) _preserveOrphanSongFiles = true;
+        final previous = await _readWithBackup(
+          metadataFile,
+          _decodePlaylistMetadata,
+          onRecovery: () => _preserveOrphanSongFiles = true,
+        );
+        if (previous == null &&
+            (await metadataFile.exists() ||
+                await File('${metadataFile.path}.bak').exists())) {
+          _preserveOrphanSongFiles = true;
+        }
+        if (_preserveOrphanSongFiles && !await recoveryMarker.exists()) {
+          // Persist protection before publishing replacement metadata. A later
+          // process must not mistake the fallback list for a complete library.
+          await _replaceFile(recoveryMarker, 'Retain song files for recovery.\n');
+        }
+        for (final entry in songs.entries) {
+          await _writeWithBackup(
+            await _getSongFile(entry.key), entry.value, _decodeSongPaths,
+          );
+        }
+        // Publish metadata only after every referenced song file is complete.
+        await _writeWithBackup(metadataFile, metadata, _decodePlaylistMetadata);
+
+        if (_preserveOrphanSongFiles) return;
+        // The metadata backup can still reference a recently removed playlist.
+        final retainedIds = {
+          ...songs.keys,
+          ...?previous?.map((playlist) => playlist.id),
+        };
+        final songsDir = Directory(
+          p.join(metadataFile.parent.path, _songsSubdirectory),
+        );
+        if (await songsDir.exists()) {
+          await for (final entity in songsDir.list()) {
+            if (entity is File && entity.path.endsWith('.json')) {
+              final id = p.basenameWithoutExtension(entity.path);
+              if (!retainedIds.contains(id)) await entity.delete();
             }
           }
         }
+      } catch (e) {
+        // Preserve the previous completed files if this save is interrupted.
       }
-      // print('歌单已保存');
-    } catch (e) {
-      // print('保存歌单失败: $e');
-    }
+    });
+    _playlistWrites = result.then<void>(
+      (_) {}, onError: (Object _, StackTrace __) {},
+    );
+    return result;
   }
 
   // 获取全部歌曲顺序文件的路径
