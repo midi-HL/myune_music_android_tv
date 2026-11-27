@@ -17,6 +17,7 @@ class _Player implements mpv.Player {
   @override
   mpv.PlayerState state = const mpv.PlayerState();
   int pauses = 0;
+  int plays = 0;
   Completer<void>? sessionStarted;
   Completer<void>? sessionReleased;
   @override
@@ -27,6 +28,7 @@ class _Player implements mpv.Player {
 
   @override
   Future<void> play() async {
+    plays++;
     state = state.copyWith(playing: true, playWhenReady: true);
   }
 
@@ -66,6 +68,8 @@ class _FakeAudio implements AudioService {
   final replacements = <String?>[];
   Completer<void>? opening;
   Completer<void>? opened;
+  Completer<void>? replacementStarted;
+  Completer<void>? replacementReleased;
 
   @override
   Future<void> enableGapless() async {}
@@ -74,6 +78,10 @@ class _FakeAudio implements AudioService {
   @override
   Future<void> replaceNext(String? path) async {
     replacements.add(path);
+    if (replacementStarted?.isCompleted == false) {
+      replacementStarted!.complete();
+    }
+    if (replacementReleased != null) await replacementReleased!.future;
     final previous = player.state.playlist;
     final items = previous.items.take(1).toList();
     if (path != null) items.add(mpv.Media(path));
@@ -205,6 +213,29 @@ void main() {
       notifier.setStopAfterQueue(false);
       await notifier.waitForPlaybackOperationsForTesting();
       expect(audio.replacements.last, playlist.songFilePaths.first);
+    },
+  );
+
+  test(
+    'pause during preload refresh does not issue a stale native play',
+    () async {
+      await enable();
+      audio.player.state = audio.player.state.copyWith(
+        playlist: mpv.Playlist([mpv.Media(playlist.songFilePaths.last)]),
+      );
+      audio.replacementStarted = Completer<void>();
+      audio.replacementReleased = Completer<void>();
+
+      final play = notifier.play();
+      await audio.replacementStarted!.future;
+      final pause = notifier.pause();
+      audio.replacementReleased!.complete();
+      await Future.wait([play, pause]);
+
+      expect(audio.player.plays, 0);
+      expect(audio.player.pauses, 1);
+      expect(audio.player.state.playWhenReady, isFalse);
+      expect(notifier.isPlaying, isFalse);
     },
   );
 

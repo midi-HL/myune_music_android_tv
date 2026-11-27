@@ -2432,6 +2432,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
           _audioService.player.state.playlist.items.length <= 1) {
         await _refreshGaplessNextNow();
       }
+      if (_disposed || !isCurrent() || !_playbackIntent.playRequested) return;
       await _audioService.player.play();
       if (_disposed || !isCurrent() || !_playbackIntent.playRequested) return;
       _isPlaying = true;
