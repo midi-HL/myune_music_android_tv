@@ -8,9 +8,14 @@ Future<void> syncNetworkDriveFavorites(Playlist playlist) async {
   if (!playlist.isDefault) return;
   final store = NetworkLibraryStore.instance;
   await store.load();
-  final songs = playlist.songFilePaths.map(RemoteMediaRegistry.lookup)
-      .whereType<Song>().where(NetworkLibraryStore.isNetworkDrive).toList();
-  final wanted = songs.map((song) => RemoteMediaRegistry.identityOf(song.filePath)).toSet();
+  final songs = playlist.songFilePaths
+      .map(RemoteMediaRegistry.lookup)
+      .whereType<Song>()
+      .where(NetworkLibraryStore.isNetworkDrive)
+      .toList();
+  final wanted = songs
+      .map((song) => RemoteMediaRegistry.identityOf(song.filePath))
+      .toSet();
   for (final song in store.favorites) {
     if (!wanted.contains(RemoteMediaRegistry.identityOf(song.filePath))) {
       await store.remove(song.filePath);

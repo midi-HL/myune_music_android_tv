@@ -26,36 +26,30 @@ class PageVisibilitySettingsState extends State<PageVisibilitySettings> {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
+              scrollable: true,
               title: const Text('页面可见性设置'),
               content: SizedBox(
                 width: 300,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: _pages.length,
-                      itemBuilder: (context, index) {
-                        final page = _pages[index];
-                        final isHidden = selectedHiddenPages.contains(page);
+                  children: _pages.map((page) {
+                    final isHidden = selectedHiddenPages.contains(page);
 
-                        return CheckboxListTile(
-                          title: Text(page),
-                          value: !isHidden,
-                          onChanged: (value) {
-                            setState(() {
-                              if (value == false) {
-                                selectedHiddenPages.add(page);
-                              } else {
-                                selectedHiddenPages.remove(page);
-                              }
-                            });
-                          },
-                        );
+                    return CheckboxListTile(
+                      title: Text(page),
+                      value: !isHidden,
+                      onChanged: (value) {
+                        setState(() {
+                          if (value == false) {
+                            selectedHiddenPages.add(page);
+                          } else {
+                            selectedHiddenPages.remove(page);
+                          }
+                        });
                       },
-                    ),
-                  ],
+                    );
+                  }).toList(),
                 ),
               ),
               actions: [

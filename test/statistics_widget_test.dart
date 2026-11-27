@@ -13,7 +13,8 @@ import 'package:myune_music/page/statistics_page/statistics_manager.dart';
 import 'package:myune_music/page/statistics_page/statistics_models.dart';
 
 // Statistics rendering needs the library and cover store, not a native player.
-class _LibraryOnlyNotifier extends ChangeNotifier implements PlaylistContentNotifier {
+class _LibraryOnlyNotifier extends ChangeNotifier
+    implements PlaylistContentNotifier {
   @override
   final List<Song> allSongs = [];
   @override
@@ -31,36 +32,46 @@ class _LibraryOnlyNotifier extends ChangeNotifier implements PlaylistContentNoti
 }
 
 void main() {
-  testWidgets('rankings update from statistics events without a playback rebuild', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final settings = SettingsProvider();
-    await settings.initializationFuture;
-    final library = _LibraryOnlyNotifier();
-    final data = StatisticsManager().statisticsData;
-    data.clearStats();
-    await tester.pumpWidget(MultiProvider(
-      providers: [
-        ChangeNotifierProvider<PlaylistContentNotifier>.value(value: library),
-        ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-      ],
-      child: const MaterialApp(home: Scaffold(body: Statistics())),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.text('Live count song'), findsNothing);
-    final stat = SongPlayStat(
-      title: 'Live count song', artist: 'Live artist', album: 'Live album', path: '/count.mp3',
-    );
-    data.recordSongPlayed(stat);
-    await tester.pumpAndSettle();
-    expect(find.text('Live count song'), findsOneWidget);
-    expect(find.text('1 次'), findsWidgets);
-    data.recordSongPlayed(stat);
-    await tester.pumpAndSettle();
-    expect(find.text('2 次'), findsWidgets);
-    await tester.pumpWidget(const SizedBox.shrink());
-    data.clearStats();
-    library.coverStore.dispose();
-    library.dispose();
-    settings.dispose();
-  });
+  testWidgets(
+    'rankings update from statistics events without a playback rebuild',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsProvider();
+      await settings.initializationFuture;
+      final library = _LibraryOnlyNotifier();
+      final data = StatisticsManager().statisticsData;
+      data.clearStats();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<PlaylistContentNotifier>.value(
+              value: library,
+            ),
+            ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+          ],
+          child: const MaterialApp(home: Scaffold(body: Statistics())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Live count song'), findsNothing);
+      final stat = SongPlayStat(
+        title: 'Live count song',
+        artist: 'Live artist',
+        album: 'Live album',
+        path: '/count.mp3',
+      );
+      data.recordSongPlayed(stat);
+      await tester.pumpAndSettle();
+      expect(find.text('Live count song'), findsOneWidget);
+      expect(find.text('1 次'), findsWidgets);
+      data.recordSongPlayed(stat);
+      await tester.pumpAndSettle();
+      expect(find.text('2 次'), findsWidgets);
+      await tester.pumpWidget(const SizedBox.shrink());
+      data.clearStats();
+      library.coverStore.dispose();
+      library.dispose();
+      settings.dispose();
+    },
+  );
 }

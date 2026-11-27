@@ -25,8 +25,10 @@ class NetworkMediaService {
   /// Normal row activation only includes visible audio. Enqueue activates one
   /// row; the explicit play-all menu is the only path that includes videos.
   static ({List<RemoteEntry> entries, int index}) directoryPlayback(
-    Iterable<RemoteEntry> entries, RemoteEntry selected, {required bool enqueue}
-  ) {
+    Iterable<RemoteEntry> entries,
+    RemoteEntry selected, {
+    required bool enqueue,
+  }) {
     final audio = entries.where((entry) => entry.isAudio).toList();
     final index = audio.indexWhere((entry) => entry.path == selected.path);
     if (index < 0) return (entries: <RemoteEntry>[], index: -1);
@@ -151,8 +153,9 @@ class NetworkMediaService {
     final parsed = splitTitleArtist(entry.name);
     final title = parsed[0];
     final artist = parsed[1];
-    final resolvedAlbum =
-        (album == null || album.trim().isEmpty) ? source.name : album.trim();
+    final resolvedAlbum = (album == null || album.trim().isEmpty)
+        ? source.name
+        : album.trim();
     final url = LocalStreamProxy.instance.urlForDrive(
       source.id,
       entry.path,
@@ -188,10 +191,12 @@ class NetworkMediaService {
   }) {
     final parsed = splitTitleArtist(entry.name);
     final title = parsed[0];
-    final resolvedArtist =
-        (artist == null || artist.trim().isEmpty) ? parsed[1] : artist.trim();
-    final resolvedAlbum =
-        (album == null || album.trim().isEmpty) ? source.name : album.trim();
+    final resolvedArtist = (artist == null || artist.trim().isEmpty)
+        ? parsed[1]
+        : artist.trim();
+    final resolvedAlbum = (album == null || album.trim().isEmpty)
+        ? source.name
+        : album.trim();
     final url = LocalStreamProxy.instance.urlForNas(
       source.id,
       entry.path,

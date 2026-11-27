@@ -81,7 +81,8 @@ class HoverOverlayControlState extends State<HoverOverlayControl> {
     TvOverlayRegistry.instance.add(_closeCallback);
     if (Platform.isAndroid) {
       TvFocusController.instance.scheduleFocusWhere(
-        (context) => context.findAncestorWidgetOfExactType<TvFocusLayer>()?.key ==
+        (context) =>
+            context.findAncestorWidgetOfExactType<TvFocusLayer>()?.key ==
             _overlayFocusKey,
       );
     }

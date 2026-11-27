@@ -198,17 +198,17 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
     if (source == null) return;
     final path = _currentPath;
     final request = ++_directoryRequest;
-    bool isCurrent() => mounted && request == _directoryRequest &&
-        identical(_active, source) && _currentPath == path;
+    bool isCurrent() =>
+        mounted &&
+        request == _directoryRequest &&
+        identical(_active, source) &&
+        _currentPath == path;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final entries = await NetworkMediaService.listDirectory(
-        source,
-        path,
-      );
+      final entries = await NetworkMediaService.listDirectory(source, path);
       if (!isCurrent()) return;
       setState(() {
         _entries = entries;
@@ -365,7 +365,10 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
       }
     } finally {
       _prefetching = false;
-      if (mounted && !_loading && _active != null && request != _directoryRequest) {
+      if (mounted &&
+          !_loading &&
+          _active != null &&
+          request != _directoryRequest) {
         unawaited(_prefetchCurrentDirectory());
       }
     }
@@ -395,31 +398,36 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
       return;
     }
     final added = await NetworkLibraryStore.instance.addAll(songs);
-    final keys = songs.map((s) => RemoteMediaRegistry.identityOf(s.filePath)).toSet();
-    await _syncFavoritesToPlaylist(NetworkLibraryStore.instance.favorites.where(
-      (s) => keys.contains(RemoteMediaRegistry.identityOf(s.filePath)),
-    ));
+    final keys = songs
+        .map((s) => RemoteMediaRegistry.identityOf(s.filePath))
+        .toSet();
+    await _syncFavoritesToPlaylist(
+      NetworkLibraryStore.instance.favorites.where(
+        (s) => keys.contains(RemoteMediaRegistry.identityOf(s.filePath)),
+      ),
+    );
     if (!mounted) return;
     setState(() {});
     await showTvAlert(
       context,
-      added > 0
-          ? '已把 $added 首网络硬盘歌曲加入「收藏」，可在收藏列表直接播放'
-          : '这些歌曲已经在「收藏」里了',
+      added > 0 ? '已把 $added 首网络硬盘歌曲加入「收藏」，可在收藏列表直接播放' : '这些歌曲已经在「收藏」里了',
     );
   }
 
   Future<void> _toggleFavorite(RemoteEntry entry) async {
     final song = _songOf(entry);
     final key = RemoteMediaRegistry.identityOf(song.filePath);
-    final canonicalPaths = context.read<PlaylistContentNotifier>().playlists
+    final canonicalPaths = context
+        .read<PlaylistContentNotifier>()
+        .playlists
         .where((playlist) => playlist.isDefault)
         .expand((playlist) => playlist.songFilePaths)
         .where((path) => RemoteMediaRegistry.identityOf(path) == key)
         .toList();
-    final previous = NetworkLibraryStore.instance.favorites.where(
-      (s) => RemoteMediaRegistry.identityOf(s.filePath) == key,
-    ).map((s) => s.filePath).toList();
+    final previous = NetworkLibraryStore.instance.favorites
+        .where((s) => RemoteMediaRegistry.identityOf(s.filePath) == key)
+        .map((s) => s.filePath)
+        .toList();
     final added = canonicalPaths.isEmpty;
     if (added) {
       await NetworkLibraryStore.instance.addAll([song]);
@@ -430,7 +438,11 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
       if (id != null) {
         await context
             .read<PlaylistContentNotifier>()
-            .removeSongPathsFromPlaylist(id, [...canonicalPaths, ...previous, song.filePath]);
+            .removeSongPathsFromPlaylist(id, [
+              ...canonicalPaths,
+              ...previous,
+              song.filePath,
+            ]);
       }
     }
     if (mounted) setState(() {});
@@ -438,10 +450,7 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
 
   Future<bool> _ensureProxy() async {
     if (await NetworkMediaService.ensureProxy()) return true;
-    await showTvAlert(
-      context,
-      '本机流代理未启动（端口 18765-18774 可能被占用），请重启应用后再试',
-    );
+    await showTvAlert(context, '本机流代理未启动（端口 18765-18774 可能被占用），请重启应用后再试');
     return false;
   }
 
@@ -450,14 +459,19 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
     if (source == null) return;
     final request = _directoryRequest;
     if (!await _ensureProxy()) return;
-    if (!mounted || request != _directoryRequest || !identical(source, _active)) return;
+    if (!mounted || request != _directoryRequest || !identical(source, _active))
+      return;
     final selection = NetworkMediaService.directoryPlayback(
-      _entries, entry, enqueue: _enqueueMode,
+      _entries,
+      entry,
+      enqueue: _enqueueMode,
     );
     if (selection.index < 0) return;
     final songs = selection.entries.map(_songOf).toList();
     if (_enqueueMode) {
-      await context.read<PlaylistContentNotifier>().addSongsToPlayingQueue(songs);
+      await context.read<PlaylistContentNotifier>().addSongsToPlayingQueue(
+        songs,
+      );
       return;
     }
     await _dispatch(songs, selection.index);
@@ -472,7 +486,8 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
     }
     final request = _directoryRequest;
     if (!await _ensureProxy()) return;
-    if (!mounted || request != _directoryRequest || !identical(source, _active)) return;
+    if (!mounted || request != _directoryRequest || !identical(source, _active))
+      return;
     final songs = entries.map(_songOf).toList();
     await _dispatch(songs, 0);
   }
@@ -485,7 +500,8 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
     }
     final request = _directoryRequest;
     if (!await _ensureProxy()) return;
-    if (!mounted || request != _directoryRequest || !identical(source, _active)) return;
+    if (!mounted || request != _directoryRequest || !identical(source, _active))
+      return;
     final songs = _audioEntries.map(_songOf).toList();
     await context.read<PlaylistContentNotifier>().addSongsToPlayingQueue(songs);
   }
@@ -712,7 +728,7 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
                   label: '上一步',
                   value: _history.isEmpty ? '返回源列表' : '上级目录',
                   icon: Icons.arrow_upward,
-                      onPressed: _goUp,
+                  onPressed: _goUp,
                 ),
               ),
               const SizedBox(width: 12),
@@ -804,8 +820,11 @@ class NetworkSourcesViewState extends State<NetworkSourcesView>
       itemBuilder: (context, index) {
         final entry = entries[index];
         final Song? song = entry.isDirectory ? null : _songOf(entry);
-        final favorite = song != null &&
-            favoriteKeys.contains(RemoteMediaRegistry.identityOf(song.filePath));
+        final favorite =
+            song != null &&
+            favoriteKeys.contains(
+              RemoteMediaRegistry.identityOf(song.filePath),
+            );
         final main = TvActionButton(
           label: _displayLabel(entry, song),
           value: _displayValue(entry, song),

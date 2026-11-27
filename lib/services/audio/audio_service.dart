@@ -167,9 +167,7 @@ class AudioService {
       Media(RemoteMediaRegistry.normalizePlayablePath(currentPath)),
     ];
     if (nextPath != null) {
-      tracks.add(
-        Media(RemoteMediaRegistry.normalizePlayablePath(nextPath)),
-      );
+      tracks.add(Media(RemoteMediaRegistry.normalizePlayablePath(nextPath)));
     }
     await _player.openAll(tracks, play: shouldPlay?.call() ?? true);
   }

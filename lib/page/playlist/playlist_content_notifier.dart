@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -75,10 +76,14 @@ class EqualizerPreset {
 
 class PlaylistContentNotifier extends ChangeNotifier {
   // --- 播放列表相关 ---
-  final PlaylistManager _playlistManager = PlaylistManager();
+  final PlaylistManager _playlistManager;
   final SettingsProvider _settingsProvider;
   final ThemeProvider _themeProvider;
   final NotificationService _notificationService;
+  final Future<Color?> Function(Uint8List) _extractArtworkColor;
+  bool _runtimeInitialized = false;
+  int _dynamicColorRevision = 0;
+  late bool _dynamicColorEnabled;
 
   bool _allSongsLoaded = false; // 表示全部歌曲是否已加载完成
   bool get allSongsLoaded => _allSongsLoaded;
@@ -126,7 +131,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   static const int _maxCoverCacheSize = 300;
 
   // --- 播放器相关 ---
-  final AudioService _audioService = AudioService();
+  final AudioService _audioService;
   final LatestOperation _playbackOperation = LatestOperation();
   final PlaybackIntent _playbackIntent = PlaybackIntent();
   int _playlistLoadRevision = 0;
@@ -235,15 +240,12 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // --- 歌词相关 --
   late final LyricsHandler _lyricsHandler;
+
   /// 播放页「歌词选择」：本次临时切换歌词来源并立即生效，不改任何持久化设置。
   Future<void> selectLyricSource(
     LyricSource source, {
     bool refreshOnline = false,
-  }) =>
-      _lyricsHandler.selectLyricSource(
-        source,
-        refreshOnline: refreshOnline,
-      );
+  }) => _lyricsHandler.selectLyricSource(source, refreshOnline: refreshOnline);
 
   List<LyricLine> get currentLyrics => _lyricsHandler.currentLyrics;
   int get currentLyricLineIndex => _lyricsHandler.currentLyricLineIndex;
@@ -393,13 +395,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
     this._settingsProvider,
     this._themeProvider,
     this._notificationService,
-  ) {
-    _lyricsHandler = LyricsHandler(
-      settingsProvider: _settingsProvider,
-      notificationService: _notificationService,
-      notifyListeners: notifyListeners,
-      getCurrentSong: () => _currentSong,
-    );
+  ) : _playlistManager = PlaylistManager(),
+      _audioService = AudioService(),
+      _extractArtworkColor = _defaultExtractArtworkColor {
+    _initializeThemeAndLyrics();
+    _runtimeInitialized = true;
     _setupMediaPlayerListeners(); // 设置 media-kit 的监听器
     _initLogFile();
     _loadAllData(); // 使用一个统一的方法来加载所有数据
@@ -407,8 +407,53 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     // 初始化全局快捷键 (等待 SettingsProvider 异步加载完成后再执行，避免初始读取为 null)
     _settingsProvider.initializationFuture.then((_) {
-      GlobalHotkeyManager().init(this, _settingsProvider);
+      if (!_disposed) GlobalHotkeyManager().init(this, _settingsProvider);
     });
+  }
+
+  /// Exercises the real theme request/commit path without starting native audio.
+  @visibleForTesting
+  PlaylistContentNotifier.forThemeTesting(
+    this._settingsProvider,
+    this._themeProvider,
+    this._notificationService, {
+    required AudioService audioService,
+    required Future<Color?> Function(Uint8List) extractArtworkColor,
+    Map<String, List<String>> artistSortOrders = const {},
+    Map<String, List<String>> albumSortOrders = const {},
+    Playlist? playingPlaylist,
+    int playingSongIndex = -1,
+    PlaylistManager? playlistManager,
+  }) : _playlistManager = playlistManager ?? PlaylistManager(),
+       _audioService = audioService,
+       _extractArtworkColor = extractArtworkColor {
+    _artistSortOrders = artistSortOrders.map(
+      (key, value) => MapEntry(key, List<String>.from(value)),
+    );
+    _albumSortOrders = albumSortOrders.map(
+      (key, value) => MapEntry(key, List<String>.from(value)),
+    );
+    _playingPlaylist = playingPlaylist;
+    _playingSongIndex = playingSongIndex;
+    _initializeThemeAndLyrics();
+  }
+
+  void _initializeThemeAndLyrics() {
+    _dynamicColorEnabled = _settingsProvider.useDynamicColor;
+    _settingsProvider.addListener(_onDynamicColorSettingChanged);
+    _lyricsHandler = LyricsHandler(
+      settingsProvider: _settingsProvider,
+      notificationService: _notificationService,
+      notifyListeners: notifyListeners,
+      getCurrentSong: () => _currentSong,
+    );
+  }
+
+  void _onDynamicColorSettingChanged() {
+    final enabled = _settingsProvider.useDynamicColor;
+    if (_dynamicColorEnabled == enabled) return;
+    _dynamicColorEnabled = enabled;
+    _dynamicColorRevision++;
   }
 
   Future<void> _initLogFile() async {
@@ -491,7 +536,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
   String _pathKey(String path) {
     final normalized = _normalizePath(path);
     return Platform.isWindows && canCheckAsLocalFile(path)
-        ? normalized.toLowerCase() : normalized;
+        ? normalized.toLowerCase()
+        : normalized;
   }
 
   String _songDisplayName(String path) {
@@ -783,21 +829,27 @@ class PlaylistContentNotifier extends ChangeNotifier {
   // --- 播放器相关 ---
   void dispose() {
     _disposed = true;
+    _dynamicColorRevision++;
+    _settingsProvider.removeListener(_onDynamicColorSettingChanged);
     _playbackOperation.begin();
     _playlistLoadRevision++;
     PlaybackTracker().stopTracking();
     _lyricsHandler.dispose();
     _exclusiveModeSubscription?.cancel(); // 取消独占模式订阅
     _loudnessSubscription?.cancel(); // 取消响度流订阅
-    _safeDispose(); // 释放播放器资源
-    _cleanupSmtc();
+    if (_runtimeInitialized) {
+      _safeDispose(); // 释放播放器资源
+      _cleanupSmtc();
+    }
     _metadataCacheSaveTimer?.cancel();
     _equalizerApplyTimer?.cancel();
     _audioControlSaveTimer?.cancel();
     _searchDebouncer.dispose();
-    _saveSongMetadataCache();
-    _saveAudioControlSettings();
-    savePlaybackState();
+    if (_runtimeInitialized) {
+      _saveSongMetadataCache();
+      _saveAudioControlSettings();
+      savePlaybackState();
+    }
     super.dispose();
   }
 
@@ -809,8 +861,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
     _audioService.player.stream.playing.listen((playing) {
       if (_disposed) return;
       _isPlaying = playing; // 更新内部状态
-      if (playing) { PlaybackTracker().resumeTracking(); }
-      else { PlaybackTracker().pauseTracking(); }
+      if (playing) {
+        PlaybackTracker().resumeTracking();
+      } else {
+        PlaybackTracker().pauseTracking();
+      }
       notifyListeners();
     });
 
@@ -949,15 +1004,27 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   String _playingIdentity(String path) => RemoteMediaRegistry.isNetwork(path)
-      ? RemoteMediaRegistry.identityOf(path) : _pathKey(path);
+      ? RemoteMediaRegistry.identityOf(path)
+      : _pathKey(path);
 
   void _reconcilePlayingCursor() {
-    if (_playbackPreparing || _isUsingQueue || _currentSong == null || _playingPlaylist == null) return;
+    if (_playbackPreparing ||
+        _isGaplessTransitioning ||
+        _isUsingQueue ||
+        _currentSong == null ||
+        _playingPlaylist == null)
+      return;
     final paths = _playingPlaylist!.songFilePaths;
-    final next = reconcilePlayingIndex(paths, _currentSong!.filePath, _playingSongIndex, identityOf: _playingIdentity);
+    final next = reconcilePlayingIndex(
+      paths,
+      _currentSong!.filePath,
+      _playingSongIndex,
+      identityOf: _playingIdentity,
+    );
     if (next == _playingSongIndex) return;
     _playingSongIndex = next;
-    if (_playMode == PlayMode.shuffle) _generateShuffledIndices(count: paths.length);
+    if (_playMode == PlayMode.shuffle)
+      _generateShuffledIndices(count: paths.length);
     _refreshGaplessNext();
   }
 
@@ -997,9 +1064,12 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final currentPlaylist = _playlists[_selectedIndex];
     // 确保当前播放列表的歌曲已被解析且与文件路径列表一致
     await _ensurePlaylistSongs(currentPlaylist);
-    if (_disposed || revision != _playlistLoadRevision ||
-        _selectedIndex < 0 || _selectedIndex >= _playlists.length ||
-        !identical(_playlists[_selectedIndex], currentPlaylist)) return;
+    if (_disposed ||
+        revision != _playlistLoadRevision ||
+        _selectedIndex < 0 ||
+        _selectedIndex >= _playlists.length ||
+        !identical(_playlists[_selectedIndex], currentPlaylist))
+      return;
     _currentPlaylistSongs = currentPlaylist.songs!;
     unawaited(_verifySongMetadataInBackground(currentPlaylist.songFilePaths));
 
@@ -1050,7 +1120,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     final isContentUri = AndroidContentResolver.isContentUri(filePath);
     String title = isContentUri
-        ? p.basenameWithoutExtension(await AndroidContentResolver.loadDisplayName(filePath))
+        ? p.basenameWithoutExtension(
+            await AndroidContentResolver.loadDisplayName(filePath),
+          )
         : _songDisplayName(filePath);
     String artist = '未知歌手';
     String album = '未知专辑';
@@ -1059,11 +1131,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     try {
       final file = File(await _readableAudioPath(filePath));
       if (!isContentUri && !await file.exists()) {
-        return Song(
-          title: title,
-          artist: '文件不存在 (解析失败)',
-          filePath: filePath,
-        );
+        return Song(title: title, artist: '文件不存在 (解析失败)', filePath: filePath);
       }
       final metadata = await readAudioInfo(
         path: file.path,
@@ -1154,10 +1222,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
       }
       final Uint8List? art;
       try {
-        art = await RemoteMediaRegistry.artworkFor(filePath).timeout(
-              const Duration(seconds: 3),
-              onTimeout: () => null,
-            );
+        art = await RemoteMediaRegistry.artworkFor(
+          filePath,
+        ).timeout(const Duration(seconds: 3), onTimeout: () => null);
       } catch (_) {
         return basicSong;
       }
@@ -1414,7 +1481,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
             _scheduleMetadataCacheSave();
           }
           changed |= _updateSongInCollections(
-            filePath, _markSongMissing, notify: false,
+            filePath,
+            _markSongMissing,
+            notify: false,
           );
           continue;
         }
@@ -1862,8 +1931,14 @@ class PlaylistContentNotifier extends ChangeNotifier {
       throw FileSystemException('目录不可用，已保留原歌单', folderPath);
     }
     final paths = <String>[];
-    await for (final file in directory.list(recursive: true, followLinks: false)) {
-      if (file is File && _supportedAudioExtensions.contains(p.extension(file.path).toLowerCase())) {
+    await for (final file in directory.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (file is File &&
+          _supportedAudioExtensions.contains(
+            p.extension(file.path).toLowerCase(),
+          )) {
         paths.add(p.normalize(file.path));
       }
     }
@@ -1871,8 +1946,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> _scanFoldersAndAddSongs(
-    List<String> folderPaths, {required Playlist playlist}
-  ) async {
+    List<String> folderPaths, {
+    required Playlist playlist,
+  }) async {
     if (!playlist.isFolderBased) return;
 
     _isLoadingSongs = true;
@@ -1902,8 +1978,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       // 所有解析成功后，统一修改 playlist 状态
       // 从现有列表中移除已删除的歌曲
       playlist.songFilePaths.removeWhere(
-        (path) =>
-            removedPathsNormalized.contains(_pathKey(path)),
+        (path) => removedPathsNormalized.contains(_pathKey(path)),
       );
 
       // 添加新增的歌曲到末尾
@@ -1912,9 +1987,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       // 更新播放列表的歌曲对象列表（仅在已加载时维护）
       if (playlist.songs != null) {
         playlist.songs!.removeWhere(
-          (song) => removedPathsNormalized.contains(
-            _pathKey(song.filePath),
-          ),
+          (song) => removedPathsNormalized.contains(_pathKey(song.filePath)),
         );
         playlist.songs!.addAll(newSongs);
       }
@@ -1957,9 +2030,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
     }
 
     final songPaths = await collectFolderPaths(
-      List<String>.from(playlist.folderPaths), _scanFolderPaths,
+      List<String>.from(playlist.folderPaths),
+      _scanFolderPaths,
     );
-    if (!_playlists.contains(playlist)) return (added: <String>[], removed: <String>[]);
+    if (!_playlists.contains(playlist))
+      return (added: <String>[], removed: <String>[]);
 
     final diff = _computePathDiff(playlist.songFilePaths, songPaths);
     final addedPaths = diff.added;
@@ -1978,16 +2053,13 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     // 所有解析成功后，统一修改 playlist 状态
     playlist.songFilePaths.removeWhere(
-      (path) =>
-          removedPathsNormalized.contains(_pathKey(path)),
+      (path) => removedPathsNormalized.contains(_pathKey(path)),
     );
     playlist.songFilePaths.addAll(addedPaths);
 
     if (playlist.songs != null) {
       playlist.songs!.removeWhere(
-        (song) => removedPathsNormalized.contains(
-          _pathKey(song.filePath),
-        ),
+        (song) => removedPathsNormalized.contains(_pathKey(song.filePath)),
       );
       playlist.songs!.addAll(parsedAddedSongs!);
     }
@@ -2144,11 +2216,16 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final index = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
     if (index >= 0 &&
         index < queue.length &&
-        _playingIdentity(queue[index].filePath) == _playingIdentity(song.filePath)) {
+        _playingIdentity(queue[index].filePath) ==
+            _playingIdentity(song.filePath)) {
       return index;
     }
 
-    return queue.indexWhere((queueSong) => _playingIdentity(queueSong.filePath) == _playingIdentity(song.filePath));
+    return queue.indexWhere(
+      (queueSong) =>
+          _playingIdentity(queueSong.filePath) ==
+          _playingIdentity(song.filePath),
+    );
   }
 
   // 获取当前播放队列的歌曲列表
@@ -2291,9 +2368,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       Set<String> removedNormalized;
       if (targetSet != null && targetSet.isNotEmpty) {
         // 移除指定的文件路径
-        removedNormalized = targetSet
-            .map((fp) => _pathKey(fp))
-            .toSet();
+        removedNormalized = targetSet.map((fp) => _pathKey(fp)).toSet();
         playlist.songFilePaths = playlist.songFilePaths.where((path) {
           return !removedNormalized.contains(_pathKey(path));
         }).toList();
@@ -2314,9 +2389,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
           }
         }
         playlist.songFilePaths = updatedPaths;
-        removedNormalized = removedPaths
-            .map((fp) => _pathKey(fp))
-            .toSet();
+        removedNormalized = removedPaths.map((fp) => _pathKey(fp)).toSet();
       } else {
         continue;
       }
@@ -2326,9 +2399,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
         // 同步更新 songs 列表
         if (playlist.songs != null) {
           playlist.songs!.removeWhere(
-            (song) => removedNormalized.contains(
-              _pathKey(song.filePath),
-            ),
+            (song) => removedNormalized.contains(_pathKey(song.filePath)),
           );
         }
         affectedIndices.add(i);
@@ -2357,8 +2428,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final request = _playbackOperation.revision;
     await _playbackOperation.run(request, (isCurrent) async {
       if (_disposed || !_playbackIntent.playRequested) return;
-      if (_gaplessEnabled && _audioService.player.state.playlist.items.length <= 1) {
-        _refreshGaplessNext();
+      if (_gaplessEnabled &&
+          _audioService.player.state.playlist.items.length <= 1) {
+        await _refreshGaplessNextNow();
       }
       await _audioService.player.play();
       if (_disposed || !isCurrent() || !_playbackIntent.playRequested) return;
@@ -2382,6 +2454,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _dynamicColorRevision++;
     _playbackIntent.pause();
     final request = _playbackOperation.begin();
     _playbackPreparing = false;
@@ -2729,9 +2802,12 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   /// 计算下一首的索引（不修改状态），供 _handleGaplessTransition 使用
   int _peekNextIndex() {
-    final paths = _isUsingQueue ? _currentPlayingQueueFilePaths : _playingPlaylist?.songFilePaths;
+    final paths = _isUsingQueue
+        ? _currentPlayingQueueFilePaths
+        : _playingPlaylist?.songFilePaths;
     return nextGaplessIndex(
-      _isUsingQueue ? _currentQueueIndex : _playingSongIndex, paths?.length ?? 0,
+      _isUsingQueue ? _currentQueueIndex : _playingSongIndex,
+      paths?.length ?? 0,
       shuffleOrder: _playMode == PlayMode.shuffle ? _shuffledIndices : null,
       repeatOne: _playMode == PlayMode.repeatOne,
     );
@@ -2750,24 +2826,76 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   void _refreshGaplessNext() {
-    if (!_gaplessEnabled) return;
-    final nextPath = _peekNextPath();
-    _audioService.replaceNext(nextPath);
+    if (!_gaplessEnabled || _disposed) return;
+    final request = _playbackOperation.revision;
+    unawaited(
+      _playbackOperation.run(request, (isCurrent) async {
+        if (!_disposed && isCurrent()) await _refreshGaplessNextNow();
+      }),
+    );
+  }
+
+  Future<void> _refreshGaplessNextNow() async {
+    if (!_gaplessEnabled || _disposed) return;
+    // index 1 is already audible: never remove it as an old preload. Its
+    // playlist event will advance the logical cursor and trim index 0.
+    if (_audioService.player.state.playlist.index == 1) return;
+    await _audioService.replaceNext(_peekNextPath());
+  }
+
+  @visibleForTesting
+  Future<void> waitForPlaybackOperationsForTesting() =>
+      _playbackOperation.run(_playbackOperation.revision, (_) async {});
+
+  @visibleForTesting
+  Future<void> handleGaplessTransitionForTesting() =>
+      _handleGaplessTransition();
+
+  bool get _isQueueBoundary {
+    final paths = _isUsingQueue
+        ? _currentPlayingQueueFilePaths
+        : _playingPlaylist?.songFilePaths;
+    final index = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
+    if (paths == null || paths.isEmpty || index < 0) return false;
+    if (_playMode == PlayMode.repeatOne) return true;
+    if (_playMode == PlayMode.shuffle) {
+      return _shuffledIndices.isNotEmpty &&
+          _shuffledIndices.indexOf(index) == _shuffledIndices.length - 1;
+    }
+    return index == paths.length - 1;
   }
 
   Future<void> _handleGaplessTransition() async {
     if (_isGaplessTransitioning || _playbackPreparing || _disposed) return;
+    _dynamicColorRevision++;
     _isGaplessTransitioning = true;
+    final pauseAtBoundary = _stopAfterQueue && _isQueueBoundary;
+    if (pauseAtBoundary) _playbackIntent.pause();
     final request = _playbackOperation.begin();
-    final nextIndex = _peekNextIndex();
-    final paths = _isUsingQueue ? _currentPlayingQueueFilePaths : _playingPlaylist?.songFilePaths;
+    var nextIndex = _peekNextIndex();
+    final paths = _isUsingQueue
+        ? _currentPlayingQueueFilePaths
+        : _playingPlaylist?.songFilePaths;
+    // A list edit can change the predicted successor after mpv has already
+    // entered the old preload. Commit the native item's actual identity.
+    final native = _audioService.player.state.playlist;
+    if (paths != null && native.index == 1 && native.items.length >= 2) {
+      final enteredIdentity = _playingIdentity(native.items[1].uri);
+      final enteredIndex = paths.indexWhere(
+        (path) => _playingIdentity(path) == enteredIdentity,
+      );
+      if (enteredIndex >= 0) nextIndex = enteredIndex;
+    }
     if (paths == null || nextIndex < 0 || nextIndex >= paths.length) {
       _isGaplessTransitioning = false;
       return;
     }
     final path = paths[nextIndex];
-    final previousIndex = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
-    final startsNewShuffleCycle = _playMode == PlayMode.shuffle &&
+    final previousIndex = _isUsingQueue
+        ? _currentQueueIndex
+        : _playingSongIndex;
+    final startsNewShuffleCycle =
+        _playMode == PlayMode.shuffle &&
         _shuffledIndices.isNotEmpty &&
         _shuffledIndices.indexOf(previousIndex) == _shuffledIndices.length - 1;
     if (startsNewShuffleCycle) {
@@ -2778,22 +2906,40 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // mpv has already switched to this item. Advance the logical cursor before
     // waiting for metadata so a manual NEXT now advances from B to C, not A to B.
     final usedQueue = _isUsingQueue;
-    if (usedQueue) { _currentQueueIndex = nextIndex; }
-    else { _playingSongIndex = nextIndex; }
+    if (usedQueue) {
+      _currentQueueIndex = nextIndex;
+    } else {
+      _playingSongIndex = nextIndex;
+    }
     try {
       await _playbackOperation.run(request, (isCurrent) async {
         bool active() => !_disposed && isCurrent();
+        if (pauseAtBoundary && !_playbackIntent.playRequested) {
+          // A native transition may beat removal of the final preload. Keep
+          // native/logical identity aligned, but stop output at this boundary.
+          await _audioService.player.pause();
+          if (!active()) return;
+          _isPlaying = false;
+        }
         final song = await _prepareSongForPlayback(path);
         if (!active()) return;
-        await _audioService.player.setMediaSession(MediaSession(
-          appName: 'MyuneMusic', title: song.title, artist: song.artist, album: song.album,
-          artwork: _sessionArtwork(song.albumArt), autoApplyPlaylistNavigation: false,
-        ));
+        await _audioService.player.setMediaSession(
+          MediaSession(
+            appName: 'MyuneMusic',
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            artwork: _sessionArtwork(song.albumArt),
+            autoApplyPlaylistNavigation: false,
+          ),
+        );
         if (!active()) return;
         final oldPath = _currentSong?.normalizedPath;
         _currentSong = song;
         _evictableCoverPaths.remove(song.normalizedPath);
-        if (oldPath != null && oldPath != song.normalizedPath && !_visibleCoverPaths.contains(oldPath)) {
+        if (oldPath != null &&
+            oldPath != song.normalizedPath &&
+            !_visibleCoverPaths.contains(oldPath)) {
           _evictableCoverPaths.add(oldPath);
           _scheduleCoverEviction();
         }
@@ -2801,11 +2947,16 @@ class PlaylistContentNotifier extends ChangeNotifier {
         unawaited(_lyricsHandler.loadLyricsForSong(song.filePath));
         unawaited(extractAndApplyDynamicColor(song.albumArt));
         PlaybackTracker().startTracking(song);
+        if (!_playbackIntent.playRequested) PlaybackTracker().pauseTracking();
         await _audioService.removeFirst();
         if (!active()) return;
         final next = _peekNextPath();
-        if (next != null) {
-          await _audioService.player.add(Media(RemoteMediaRegistry.normalizePlayablePath(next)));
+        if (_playbackIntent.playRequested && next != null) {
+          // removeFirst has already trimmed the native list. Append directly:
+          // the asynchronously published PlayerState may still report index 1.
+          await _audioService.player.add(
+            Media(RemoteMediaRegistry.normalizePlayablePath(next)),
+          );
         }
         if (!active()) return;
         await savePlaybackState();
@@ -2815,7 +2966,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
       if (!_disposed && _playbackOperation.isCurrent(request)) {
         unawaited(_writeErrorToLog('无缝切歌失败', error));
       }
-    } finally { _isGaplessTransitioning = false; }
+    } finally {
+      _isGaplessTransitioning = false;
+    }
   }
 
   // 根据播放模式播放下一首
@@ -2862,9 +3015,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
         // 只有在自动播放且为单曲循环模式时才重复播放当前歌曲
         nextIndex = currentIndex;
       } else {
-        if (currentIndex == songCount - 1 &&
-            _stopAfterQueue &&
-            automatic) {
+        if (currentIndex == songCount - 1 && _stopAfterQueue && automatic) {
           return;
         }
         // 顺序播放或其他情况（包括手动点击下一首）
@@ -3075,8 +3226,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
   void _generateShuffledIndices({int? count}) {
     // 如果调用时没有传入 count (值为 null)，则使用旧的逻辑，以 _currentPlaylistSongs 的长度为准。
     // 如果传入了 count，则使用传入的 count。
-    final int listSize = count ?? (_isUsingQueue
-        ? _currentPlayingQueue?.length ?? 0 : _playingPlaylist?.songFilePaths.length ?? 0);
+    final int listSize =
+        count ??
+        (_isUsingQueue
+            ? _currentPlayingQueue?.length ?? 0
+            : _playingPlaylist?.songFilePaths.length ?? 0);
 
     _shuffledIndices = List.generate(listSize, (i) => i);
     _shuffledIndices.shuffle(_random);
@@ -3111,8 +3265,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
   Future<void> addSongsToPlayingQueue(List<Song> songs) async {
     if (songs.isEmpty) return;
     // 与 playFromDynamicList 一致，兼容裸媒体标识。
-    final playable =
-        songs.map(RemoteMediaRegistry.normalizeSong).toList(growable: false);
+    final playable = songs
+        .map(RemoteMediaRegistry.normalizeSong)
+        .toList(growable: false);
 
     // 如果没有正在播放的歌单，创建一个临时播放列表
     if (_playingPlaylist == null) {
@@ -3133,7 +3288,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     for (final song in playable) {
       // 检查歌曲是否已经在队列中
-      if (!_currentPlayingQueue!.any((s) => _playingIdentity(s.filePath) == _playingIdentity(song.filePath))) {
+      if (!_currentPlayingQueue!.any(
+        (s) => _playingIdentity(s.filePath) == _playingIdentity(song.filePath),
+      )) {
         // 将歌曲添加到队列的末尾
         _currentPlayingQueue!.add(song);
         _currentPlayingQueueFilePaths!.add(song.filePath);
@@ -3190,14 +3347,19 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     song = RemoteMediaRegistry.normalizeSong(song);
     final edit = moveQueueItemNext<Song>(
-      _currentPlayingQueue!, _currentQueueIndex, song, (item) => _playingIdentity(item.filePath),
+      _currentPlayingQueue!,
+      _currentQueueIndex,
+      song,
+      (item) => _playingIdentity(item.filePath),
     );
     if (!edit.changed) {
       _notificationService.info('这首歌曲正在播放');
       return;
     }
     _currentPlayingQueue = edit.items;
-    _currentPlayingQueueFilePaths = edit.items.map((item) => item.filePath).toList();
+    _currentPlayingQueueFilePaths = edit.items
+        .map((item) => item.filePath)
+        .toList();
     _currentQueueIndex = edit.currentIndex;
     final nextIndex = edit.nextIndex;
 
@@ -3239,8 +3401,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // 播放指定索引的歌曲
   Future<void> playSongAtIndex(int index) async {
-    if (_selectedIndex < 0 || _selectedIndex >= _playlists.length ||
-        index < 0 || index >= _currentPlaylistSongs.length) return;
+    if (_selectedIndex < 0 ||
+        _selectedIndex >= _playlists.length ||
+        index < 0 ||
+        index >= _currentPlaylistSongs.length)
+      return;
 
     _isUsingQueue = false;
     _currentPlayingQueue = null;
@@ -3262,10 +3427,13 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> _startPlaybackNow() async {
+    _dynamicColorRevision++;
     final request = _playbackOperation.begin();
     _playbackPreparing = true;
     _playbackIntent.play();
-    final paths = _isUsingQueue ? _currentPlayingQueueFilePaths : _playingPlaylist?.songFilePaths;
+    final paths = _isUsingQueue
+        ? _currentPlayingQueueFilePaths
+        : _playingPlaylist?.songFilePaths;
     final index = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
     if (paths == null || index < 0 || index >= paths.length) {
       _playbackPreparing = false;
@@ -3279,26 +3447,38 @@ class PlaylistContentNotifier extends ChangeNotifier {
       await _playbackOperation.run(request, (isCurrent) async {
         bool active() => !_disposed && isCurrent();
         if (!active()) return;
-        await _audioService.player.setMediaSession(MediaSession(
-          appName: 'MyuneMusic',
-          title: songToPlay.title, artist: songToPlay.artist, album: songToPlay.album,
-          artwork: _sessionArtwork(songToPlay.albumArt),
-          autoApplyPlaylistNavigation: false,
-        ));
+        await _audioService.player.setMediaSession(
+          MediaSession(
+            appName: 'MyuneMusic',
+            title: songToPlay.title,
+            artist: songToPlay.artist,
+            album: songToPlay.album,
+            artwork: _sessionArtwork(songToPlay.albumArt),
+            autoApplyPlaylistNavigation: false,
+          ),
+        );
         if (!active()) return;
         if (_gaplessEnabled) {
           await _audioService.playSongGapless(
-            songFilePath, nextPath: _peekNextPath(),
-            pitch: _currentPitch, rate: _currentPlaybackRate,
-            eqGains: _equalizerGains, eqFrequencies: equalizerFrequencies,
-            exclusiveMode: _isExclusiveModeEnabled, shouldContinue: active,
+            songFilePath,
+            nextPath: _peekNextPath(),
+            pitch: _currentPitch,
+            rate: _currentPlaybackRate,
+            eqGains: _equalizerGains,
+            eqFrequencies: equalizerFrequencies,
+            exclusiveMode: _isExclusiveModeEnabled,
+            shouldContinue: active,
             shouldPlay: () => _playbackIntent.playRequested,
           );
         } else {
           await _audioService.playSong(
-            songFilePath, pitch: _currentPitch, rate: _currentPlaybackRate,
-            eqGains: _equalizerGains, eqFrequencies: equalizerFrequencies,
-            exclusiveMode: _isExclusiveModeEnabled, shouldContinue: active,
+            songFilePath,
+            pitch: _currentPitch,
+            rate: _currentPlaybackRate,
+            eqGains: _equalizerGains,
+            eqFrequencies: equalizerFrequencies,
+            exclusiveMode: _isExclusiveModeEnabled,
+            shouldContinue: active,
             shouldPlay: () => _playbackIntent.playRequested,
           );
         }
@@ -3306,7 +3486,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
         final oldSongPath = _currentSong?.normalizedPath;
         _currentSong = songToPlay;
         _evictableCoverPaths.remove(songToPlay.normalizedPath);
-        if (oldSongPath != null && oldSongPath != songToPlay.normalizedPath &&
+        if (oldSongPath != null &&
+            oldSongPath != songToPlay.normalizedPath &&
             !_visibleCoverPaths.contains(oldSongPath)) {
           _evictableCoverPaths.add(oldSongPath);
           _scheduleCoverEviction();
@@ -3458,17 +3639,25 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // 保存播放状态
   Future<void> savePlaybackState() async {
-    final paths = _isUsingQueue ? _currentPlayingQueueFilePaths : _playingPlaylist?.songFilePaths;
+    final paths = _isUsingQueue
+        ? _currentPlayingQueueFilePaths
+        : _playingPlaylist?.songFilePaths;
     final index = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
-    if (_currentSong == null || paths == null || index < 0 || index >= paths.length) {
+    if (_currentSong == null ||
+        paths == null ||
+        index < 0 ||
+        index >= paths.length) {
       await _playlistManager.clearPlaybackState();
       await _playlistManager.clearPlaybackQueue();
       return;
     }
     final queue = List<String>.from(paths);
     final state = PlaybackState(
-      playlistId: _playingPlaylist?.id, songIndex: index, usesQueue: _isUsingQueue,
-      songPath: queue[index], shuffleOrder: List<int>.from(_shuffledIndices),
+      playlistId: _playingPlaylist?.id,
+      songIndex: index,
+      usesQueue: _isUsingQueue,
+      songPath: queue[index],
+      shuffleOrder: List<int>.from(_shuffledIndices),
     );
     await _playlistManager.savePlaybackSnapshot(state, queue);
   }
@@ -3480,15 +3669,19 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final state = await _playlistManager.loadPlaybackState();
     final savedQueue = await _playlistManager.loadPlaybackQueue();
     if (state == null || !active()) return;
-    final existing = _playlists.where((playlist) => playlist.id == state.playlistId).firstOrNull;
+    final existing = _playlists
+        .where((playlist) => playlist.id == state.playlistId)
+        .firstOrNull;
     final paths = state.usesQueue || existing == null
         ? List<String>.from(savedQueue ?? const <String>[])
         : List<String>.from(existing.songFilePaths);
-    var index = state.songPath == null ? state.songIndex : paths.indexOf(state.songPath!);
+    var index = state.songPath == null
+        ? state.songIndex
+        : paths.indexOf(state.songPath!);
     if (index < 0 || index >= paths.length) return;
-    final target = existing ?? Playlist(
-      id: state.playlistId, name: '恢复的播放列表', songFilePaths: paths,
-    );
+    final target =
+        existing ??
+        Playlist(id: state.playlistId, name: '恢复的播放列表', songFilePaths: paths);
     _playbackPreparing = true;
     try {
       final songs = await Future.wait(paths.map(_parseSongMetadata));
@@ -3498,16 +3691,22 @@ class PlaylistContentNotifier extends ChangeNotifier {
       if (!active()) return;
       await _playbackOperation.run(request, (isCurrent) async {
         if (!active()) return;
-        await _audioService.player.setMediaSession(MediaSession(
-          appName: 'MyuneMusic', title: song.title, artist: song.artist,
-          album: song.album, artwork: _sessionArtwork(song.albumArt),
-          autoApplyPlaylistNavigation: false,
-        ));
+        await _audioService.player.setMediaSession(
+          MediaSession(
+            appName: 'MyuneMusic',
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            artwork: _sessionArtwork(song.albumArt),
+            autoApplyPlaylistNavigation: false,
+          ),
+        );
         if (!active()) return;
         if (canCheckAsLocalFile(path) && !await File(path).exists()) return;
         if (!active()) return;
         await _audioService.player.open(
-          Media(RemoteMediaRegistry.normalizePlayablePath(path)), play: _playbackIntent.playRequested,
+          Media(RemoteMediaRegistry.normalizePlayablePath(path)),
+          play: _playbackIntent.playRequested,
         );
         if (!active()) return;
         _playingPlaylist = target;
@@ -3524,7 +3723,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
         _currentSong = song;
         _evictableCoverPaths.remove(song.normalizedPath);
         final order = state.shuffleOrder;
-        if (order != null && order.length == paths.length &&
+        if (order != null &&
+            order.length == paths.length &&
             order.toSet().length == paths.length &&
             order.every((item) => item >= 0 && item < paths.length)) {
           _shuffledIndices = List<int>.from(order);
@@ -3547,31 +3747,42 @@ class PlaylistContentNotifier extends ChangeNotifier {
   // -- 主题管理 --
   // 提取并应用动态主题色
   Future<void> extractAndApplyDynamicColor(Uint8List? albumArt) async {
-    // 检查设置是否启用了动态颜色
-    if (!_settingsProvider.useDynamicColor || albumArt == null) {
+    // Even an empty cover invalidates the previous song's pending extraction.
+    final request = ++_dynamicColorRevision;
+    final song = currentSong;
+    final manualRevision = _themeProvider.manualColorRevision;
+    if (_disposed ||
+        !_settingsProvider.useDynamicColor ||
+        albumArt == null ||
+        albumArt.isEmpty ||
+        song == null ||
+        !identical(song.albumArt, albumArt)) {
       return;
     }
 
     try {
-      final colors = await extractColor(
-        MemoryImage(albumArt),
-        1, // 提取一种主色调
-      );
-      if (colors.isNotEmpty) {
-        final dominantColor = colors[0];
-        final color = Color.fromRGBO(
-          dominantColor.r,
-          dominantColor.g,
-          dominantColor.b,
-          1.0,
-        );
-
-        // 设置主题色
-        _themeProvider.setSeedColor(color);
-      }
+      final color = await _extractArtworkColor(albumArt);
+      if (color == null ||
+          _disposed ||
+          request != _dynamicColorRevision ||
+          !_settingsProvider.useDynamicColor ||
+          currentSong == null ||
+          _playingIdentity(currentSong!.filePath) !=
+              _playingIdentity(song.filePath) ||
+          !identical(currentSong?.albumArt, albumArt) ||
+          _themeProvider.manualColorRevision != manualRevision)
+        return;
+      await _themeProvider.setSeedColor(color);
     } catch (e) {
       // print('提取颜色失败 $e');
     }
+  }
+
+  static Future<Color?> _defaultExtractArtworkColor(Uint8List albumArt) async {
+    final colors = await extractColor(MemoryImage(albumArt), 1);
+    if (colors.isEmpty) return null;
+    final dominant = colors.first;
+    return Color.fromRGBO(dominant.r, dominant.g, dominant.b, 1.0);
   }
 
   // --- 歌曲排序 ---
@@ -4249,8 +4460,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final target = _playlists[index];
     final wanted = paths.map(_normalizePath).toSet();
     final before = target.songFilePaths.length;
-    target.songFilePaths
-        .removeWhere((path) => wanted.contains(_normalizePath(path)));
+    target.songFilePaths.removeWhere(
+      (path) => wanted.contains(_normalizePath(path)),
+    );
     if (target.songFilePaths.length == before) return;
     target.songs?.removeWhere(
       (song) => wanted.contains(_normalizePath(song.filePath)),
@@ -4277,9 +4489,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
           .map((fp) => _pathKey(fp))
           .toSet();
       final newPaths = songPaths
-          .where(
-            (path) => !existingSet.contains(_pathKey(path)),
-          )
+          .where((path) => !existingSet.contains(_pathKey(path)))
           .toList();
 
       if (newPaths.isEmpty) continue;
@@ -4325,15 +4535,15 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 网络媒体的 filePath 是本机代理 URL：没有本地文件可 stat，元数据与封面
     // 都在注册表 / URL 里。旧逻辑会走 File.exists() 并显示「文件不存在」。
     if (RemoteMediaRegistry.isNetwork(filePath)) {
-      final song = RemoteMediaRegistry.lookup(filePath) ??
+      final song =
+          RemoteMediaRegistry.lookup(filePath) ??
           RemoteMediaRegistry.normalizeSong(targetSong);
       Uint8List? art = song.albumArt;
       if (art == null || art.isEmpty) {
         try {
-          art = await RemoteMediaRegistry.artworkFor(filePath).timeout(
-            const Duration(seconds: 4),
-            onTimeout: () => null,
-          );
+          art = await RemoteMediaRegistry.artworkFor(
+            filePath,
+          ).timeout(const Duration(seconds: 4), onTimeout: () => null);
         } catch (_) {
           art = null;
         }
@@ -4421,6 +4631,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   void setStopAfterQueue(bool value) {
     if (_stopAfterQueue != value) {
       _stopAfterQueue = value;
+      _refreshGaplessNext();
       notifyListeners();
     }
   }
@@ -4435,14 +4646,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 应用持久化排序
     final savedOrder = _artistSortOrders[artistName];
     if (savedOrder != null) {
-      // 如果存在已保存的顺序，就按这个顺序重新排列歌曲列表
-      final songMap = {for (final song in _activeSongList) song.filePath: song};
-      // 过滤掉已不存在的歌曲路径，并按保存的顺序排列
-      _activeSongList = savedOrder
-          .map((path) => songMap[path])
-          .where((song) => song != null)
-          .cast<Song>()
-          .toList();
+      _activeSongList = _applySavedSongOrder(_activeSongList, savedOrder);
     }
 
     if (_isSearching) stopSearch();
@@ -4457,16 +4661,22 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 应用持久化排序
     final savedOrder = _albumSortOrders[albumName];
     if (savedOrder != null) {
-      final songMap = {for (final song in _activeSongList) song.filePath: song};
-      _activeSongList = savedOrder
-          .map((path) => songMap[path])
-          .where((song) => song != null)
-          .cast<Song>()
-          .toList();
+      _activeSongList = _applySavedSongOrder(_activeSongList, savedOrder);
     }
 
     if (_isSearching) stopSearch();
     notifyListeners();
+  }
+
+  List<Song> _applySavedSongOrder(List<Song> songs, List<String> savedOrder) {
+    final byPath = {for (final song in songs) song.filePath: song};
+    final ordered = <Song>[];
+    for (final path in savedOrder) {
+      final song = byPath.remove(path);
+      if (song != null) ordered.add(song);
+    }
+    ordered.addAll(byPath.values);
+    return ordered;
   }
 
   // 进入全部歌曲页面时调用
@@ -4576,8 +4786,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 兼容旧队列 / 外部传入的 `bilibili:{bvid}:{cid}` 裸媒体标识：
     // 统一还原成可播放的本机代理 URL，并把元数据回填进注册表。
     // 本地文件与其它调用方完全不受影响。
-    final playable =
-        songs.map(RemoteMediaRegistry.normalizeSong).toList(growable: false);
+    final playable = songs
+        .map(RemoteMediaRegistry.normalizeSong)
+        .toList(growable: false);
 
     final dynamicPlaylist = Playlist(
       // 使用时间戳确保ID的唯一性，避免与现有歌单冲突
@@ -4613,7 +4824,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // 根据设置的自定义分隔符，将歌手字符串拆分为独立歌手
   List<String> getIndividualArtists(String artistString) {
-    final artists = splitArtistNames(artistString, _settingsProvider.artistSeparators);
+    final artists = splitArtistNames(
+      artistString,
+      _settingsProvider.artistSeparators,
+    );
     return artists.isEmpty ? ['未知歌手'] : artists;
   }
 
@@ -4757,10 +4971,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     await _playlistManager.saveAllSongsOrder(finalPathOrder);
 
     // 同步更新虚拟播放列表的路径，以便播放逻辑正常工作
-    _allSongsVirtualPlaylist.songFilePaths = _allSongs
-        .map((s) => s.filePath)
-        .toList();
-    _allSongsVirtualPlaylist.songs = List<Song>.from(_allSongs);
+    _syncAllSongsVirtualPlaylist();
     _reconcilePlayingCursor();
     unawaited(
       _verifySongMetadataInBackground(_allSongsVirtualPlaylist.songFilePaths),
@@ -4776,6 +4987,41 @@ class PlaylistContentNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _syncAllSongsVirtualPlaylist() {
+    final isPlayingAllSongs =
+        !_isUsingQueue && identical(_playingPlaylist, _allSongsVirtualPlaylist);
+    // During an open or native transition the cursor names the requested item,
+    // while _currentSong still names the previously committed item.
+    final oldPaths = _allSongsVirtualPlaylist.songFilePaths;
+    final playingPath =
+        isPlayingAllSongs &&
+            (_playbackPreparing || _isGaplessTransitioning) &&
+            _playingSongIndex >= 0 &&
+            _playingSongIndex < oldPaths.length
+        ? oldPaths[_playingSongIndex]
+        : _currentSong?.filePath;
+    final paths = _allSongs.map((song) => song.filePath).toList();
+    _allSongsVirtualPlaylist.songFilePaths = paths;
+    _allSongsVirtualPlaylist.songs = List<Song>.from(_allSongs);
+    if (!isPlayingAllSongs) return;
+    if (playingPath != null) {
+      final index = reconcilePlayingIndex(
+        paths,
+        playingPath,
+        _playingSongIndex,
+        identityOf: _playingIdentity,
+      );
+      if (index != _playingSongIndex) {
+        _playingSongIndex = index;
+        if (_playMode == PlayMode.shuffle) {
+          _generateShuffledIndices(count: paths.length);
+        }
+      }
+    }
+    // The current index may be unchanged while its successor moved.
+    _refreshGaplessNext();
+  }
+
   Future<void> reorderAllSongs(int oldIndex, int newIndex) async {
     // 在内存中对歌曲列表进行排序
     final song = _allSongs.removeAt(oldIndex);
@@ -4787,21 +5033,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 将新的顺序保存到磁盘
     await _playlistManager.saveAllSongsOrder(newPathOrder);
 
-    // 更新虚拟播放列表以匹配新顺序
-    _allSongsVirtualPlaylist.songFilePaths = newPathOrder;
-
-    // 如果正在播放的歌曲被移动，同步更新其索引以防播放错乱
-    if (_playingPlaylist?.id == _allSongsVirtualPlaylist.id) {
-      if (_playingSongIndex == oldIndex) {
-        _playingSongIndex = newIndex;
-      } else if (_playingSongIndex > oldIndex &&
-          _playingSongIndex <= newIndex) {
-        _playingSongIndex--;
-      } else if (_playingSongIndex < oldIndex &&
-          _playingSongIndex >= newIndex) {
-        _playingSongIndex++;
-      }
-    }
+    _syncAllSongsVirtualPlaylist();
 
     notifyListeners();
   }
@@ -4854,7 +5086,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       sortedSongList.add(await _parseSongMetadata(path));
     }
     _allSongs = sortedSongList;
-    _allSongsVirtualPlaylist.songFilePaths = sortedPaths;
+    _syncAllSongsVirtualPlaylist();
 
     notifyListeners();
   }
@@ -4874,8 +5106,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     await _playlistManager.saveAllSongsOrder(newPathOrder);
 
-    // 更新播放列表以匹配新顺序
-    _allSongsVirtualPlaylist.songFilePaths = newPathOrder;
+    _syncAllSongsVirtualPlaylist();
 
     _notificationService.info('已将歌曲“${songToMove.title}”置于顶部');
 

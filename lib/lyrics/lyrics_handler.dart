@@ -49,7 +49,8 @@ class LyricsHandler {
   int _lyricRevision = 0;
   bool _disposed = false;
 
-  bool _isCurrent(int request, String path) => !_disposed &&
+  bool _isCurrent(int request, String path) =>
+      !_disposed &&
       request == _lyricRevision &&
       (_getCurrentSong() == null || _getCurrentSong()?.filePath == path);
 
@@ -74,7 +75,8 @@ class LyricsHandler {
        _getCurrentSong = getCurrentSong,
        _readExternalBytes = readExternalBytes ?? _defaultReadExternalBytes;
 
-  static Future<Uint8List> _defaultReadExternalBytes(File file) => file.readAsBytes();
+  static Future<Uint8List> _defaultReadExternalBytes(File file) =>
+      file.readAsBytes();
 
   List<LyricLine> get currentLyrics => _currentLyrics;
   int get currentLyricLineIndex => _currentLyricLineIndex;
@@ -154,7 +156,8 @@ class LyricsHandler {
               album: '网络媒体',
               filePath: songFilePath,
             ),
-            songFilePath, request,
+            songFilePath,
+            request,
           ),
         );
       }
@@ -188,7 +191,7 @@ class LyricsHandler {
               _loadOnlineLyricsPipeline(
                 song,
                 request: request,
-        preferredSource: _preferredOnlineSource(),
+                preferredSource: _preferredOnlineSource(),
               ),
             );
             return;
@@ -198,7 +201,7 @@ class LyricsHandler {
           await _loadOnlineLyricsPipeline(
             song,
             request: request,
-        preferredSource: _preferredOnlineSource(),
+            preferredSource: _preferredOnlineSource(),
           );
           break;
       }
@@ -291,16 +294,22 @@ class LyricsHandler {
     try {
       final Uint8List? bytes;
       if (AndroidContentResolver.isContentUri(songFilePath)) {
-        bytes = await AndroidContentResolver.readSidecarLyrics(songFilePath, extension);
+        bytes = await AndroidContentResolver.readSidecarLyrics(
+          songFilePath,
+          extension,
+        );
       } else {
-        final lyricFile = File(p.join(
-          p.dirname(songFilePath),
-          '${p.basenameWithoutExtension(songFilePath)}.$extension',
-        ));
+        final lyricFile = File(
+          p.join(
+            p.dirname(songFilePath),
+            '${p.basenameWithoutExtension(songFilePath)}.$extension',
+          ),
+        );
         if (!await lyricFile.exists()) return;
         bytes = await _readExternalBytes(lyricFile);
       }
-      if (bytes == null || bytes.isEmpty || !_isCurrent(request, songFilePath)) return;
+      if (bytes == null || bytes.isEmpty || !_isCurrent(request, songFilePath))
+        return;
       final lyrics = _parseExternalLyric(bytes, source);
       if (lyrics != null && lyrics.isNotEmpty) {
         _currentLyrics = lyrics;
@@ -522,7 +531,11 @@ class LyricsHandler {
   ///   3. 音频文件内嵌歌词（NetworkTagReader 读文件头得到，纯本地、不联网）；
   ///   4. 在线歌词（用户启用时）作为最后的兜底。
   /// 全程异步、不阻塞播放；每一步都校验当前歌曲未被切走。
-  Future<void> _loadNetworkLyricsPipeline(Song song, String path, int request) async {
+  Future<void> _loadNetworkLyricsPipeline(
+    Song song,
+    String path,
+    int request,
+  ) async {
     bool stillCurrent() => _isCurrent(request, path);
 
     // 1) B 站官方字幕
@@ -638,9 +651,7 @@ class LyricsHandler {
           .replaceAll(RegExp(r'\{[^}]*\}'), '')
           .trim();
       if (content.isEmpty) continue;
-      lines.add(
-        LyricLine(timestamp: start, texts: <String>[content]),
-      );
+      lines.add(LyricLine(timestamp: start, texts: <String>[content]));
     }
     if (lines.isEmpty) return <LyricLine>[];
     lines.sort((a, b) => a.timestamp.compareTo(b.timestamp));
@@ -674,9 +685,9 @@ class LyricsHandler {
     final Map<Duration, List<List<LyricToken>>> karaokeTokenMap = {};
     final Map<Duration, List<int>> karaokeTextIndexMap = {};
 
-    // 兼容不带毫秒的时间戳格式（到底是谁在用这种）
+    // LRC permits both [mm:ss] and fractional [mm:ss.xxx] timestamps.
     final RegExp timeStampRegExp = RegExp(
-      r'\[(\d{1,2}):(\d{2})[.:](\d{1,3})\](.*)',
+      r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)',
     );
 
     for (final line in lines) {
@@ -809,9 +820,9 @@ class LyricsHandler {
 
     final List<String> processedLines = _preprocessLrcLines(lines);
 
-    // 兼容不带毫秒的时间戳格式（到底是谁在用这种）
+    // Apply the same timestamp contract to decoded AWLRC translations.
     final RegExp timeStampRegExp = RegExp(
-      r'\[(\d{1,2}):(\d{2})[.:](\d{1,3})\](.*)',
+      r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)',
     );
 
     for (final line in processedLines) {

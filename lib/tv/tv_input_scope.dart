@@ -203,9 +203,7 @@ class _TvInputScopeState extends State<TvInputScope> {
       case TvAction.openPlayerPage:
         TvOverlayRegistry.instance.closeAll();
         tvRootNavigatorKey.currentState?.push(
-          MaterialPageRoute<void>(
-            builder: (_) => const SongDetailPage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const SongDetailPage()),
         );
         break;
       case TvAction.openAllSongs:

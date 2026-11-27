@@ -138,20 +138,20 @@ class RemoteSource {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'id': id,
-        'name': name,
-        'type': type.name,
-        'host': host,
-        'port': port,
-        'rootPath': rootPath,
-        'username': username,
-        'password': password,
-        'useTls': useTls,
-        'clientId': clientId,
-        'clientSecret': clientSecret,
-        'refreshToken': refreshToken,
-        'rootFolderId': rootFolderId,
-      };
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'host': host,
+    'port': port,
+    'rootPath': rootPath,
+    'username': username,
+    'password': password,
+    'useTls': useTls,
+    'clientId': clientId,
+    'clientSecret': clientSecret,
+    'refreshToken': refreshToken,
+    'rootFolderId': rootFolderId,
+  };
 
   factory RemoteSource.fromJson(Map<String, dynamic> json) {
     final type = remoteSourceTypeFromName(json['type'] as String?);

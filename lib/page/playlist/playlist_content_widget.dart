@@ -562,24 +562,25 @@ class _AddPlaylistDialogState extends State<AddPlaylistDialog> {
             if (Theme.of(context).platform == TargetPlatform.android) ...[
               _modeOption(ManagementMode.manual, '手动管理歌单歌曲'),
               _modeOption(ManagementMode.folder, '使用文件夹管理歌单'),
-            ] else RadioGroup<ManagementMode>(
-              groupValue: _selectedMode,
-              onChanged: _selectMode,
-              child: const Column(
-                children: [
-                  RadioListTile<ManagementMode>(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('手动管理歌单歌曲'),
-                    value: ManagementMode.manual,
-                  ),
-                  RadioListTile<ManagementMode>(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('使用文件夹管理歌单'),
-                    value: ManagementMode.folder,
-                  ),
-                ],
+            ] else
+              RadioGroup<ManagementMode>(
+                groupValue: _selectedMode,
+                onChanged: _selectMode,
+                child: const Column(
+                  children: [
+                    RadioListTile<ManagementMode>(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('手动管理歌单歌曲'),
+                      value: ManagementMode.manual,
+                    ),
+                    RadioListTile<ManagementMode>(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('使用文件夹管理歌单'),
+                      value: ManagementMode.folder,
+                    ),
+                  ],
+                ),
               ),
-            ),
             if (_selectedMode == ManagementMode.folder) ...[
               const SizedBox(height: 8),
               _FolderManagementWidget(
@@ -2293,14 +2294,17 @@ class _SongTileWidgetState extends State<SongTileWidget>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (Platform.isAndroid &&
-                          widget.enableContextMenu && !isMultiSelectMode)
+                          widget.enableContextMenu &&
+                          !isMultiSelectMode)
                         IconButton(
                           tooltip: '歌曲更多操作',
                           icon: const Icon(Icons.more_vert),
                           onPressed: () {
                             final box = context.findRenderObject() as RenderBox;
                             _showSongContextMenu(
-                              box.localToGlobal(box.size.bottomRight(Offset.zero)),
+                              box.localToGlobal(
+                                box.size.bottomRight(Offset.zero),
+                              ),
                               notifier,
                             );
                           },

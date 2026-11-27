@@ -154,10 +154,8 @@ class NetworkTagReader {
         final batch = files.skip(i).take(batchSize).toList(growable: false);
         final results = await Future.wait(
           batch.map<Future<MapEntry<String, NetworkTagInfo>?>>(
-            (file) => _loadDiskEntry(
-              file,
-              hydratedBytes < _maxHydratedCoverBytes,
-            ),
+            (file) =>
+                _loadDiskEntry(file, hydratedBytes < _maxHydratedCoverBytes),
           ),
         );
         for (final entry in results) {
@@ -214,7 +212,10 @@ class NetworkTagReader {
   }
 
   /// 读取指定网络媒体的内嵌标签；读不到返回 null，不抛异常。
-  static Future<NetworkTagInfo?> read(String url) {
+  static Future<NetworkTagInfo?> read(
+    String url, {
+    Duration requestTimeout = const Duration(seconds: 20),
+  }) {
     if (!enabled || !RemoteMediaRegistry.isNetwork(url)) {
       return Future<NetworkTagInfo?>.value();
     }
@@ -223,15 +224,17 @@ class NetworkTagReader {
       if (hit.hasCover) return Future<NetworkTagInfo?>.value(hit);
       final pendingCover = _inflight[url];
       if (pendingCover != null) return pendingCover;
-      final future = _hydrateCover(url, hit)
-          .whenComplete(() => _inflight.remove(url));
+      final future = _hydrateCover(url, hit).whenComplete(() {
+        _inflight.remove(url);
+      });
       _inflight[url] = future;
       return future;
     }
     final pending = _inflight[url];
     if (pending != null) return pending;
-    final future =
-        _readUncached(url).whenComplete(() => _inflight.remove(url));
+    final future = _readUncached(url, requestTimeout).whenComplete(() {
+      _inflight.remove(url);
+    });
     _inflight[url] = future;
     return future;
   }
@@ -249,6 +252,7 @@ class NetworkTagReader {
     List<String> urls, {
     int concurrency = 2,
     void Function(int done, int total)? onProgress,
+    Duration requestTimeout = const Duration(seconds: 20),
   }) async {
     final pending = urls
         .where((u) => u.isNotEmpty && RemoteMediaRegistry.isNetwork(u))
@@ -261,7 +265,7 @@ class NetworkTagReader {
     Future<void> worker() async {
       while (cursor < pending.length) {
         final index = cursor++;
-        final info = await read(pending[index]);
+        final info = await read(pending[index], requestTimeout: requestTimeout);
         if (info != null && info.hasAny) found++;
         done++;
         onProgress?.call(done, pending.length);
@@ -269,10 +273,7 @@ class NetworkTagReader {
     }
 
     await Future.wait(
-      List.generate(
-        concurrency.clamp(1, pending.length),
-        (_) => worker(),
-      ),
+      List.generate(concurrency.clamp(1, pending.length), (_) => worker()),
     );
     return found;
   }
@@ -289,8 +290,8 @@ class NetworkTagReader {
     if (info == null || !info.hasAny) return song;
     String pick(String? preferred, String fallback) =>
         (preferred != null && preferred.trim().isNotEmpty)
-            ? preferred.trim()
-            : fallback;
+        ? preferred.trim()
+        : fallback;
     final merged = Song(
       title: pick(info.title, song.title),
       artist: pick(info.artist, song.artist),
@@ -315,7 +316,10 @@ class NetworkTagReader {
     return info?.hasLyrics == true ? info!.lyrics : null;
   }
 
-  static Future<NetworkTagInfo?> _readUncached(String url) async {
+  static Future<NetworkTagInfo?> _readUncached(
+    String url,
+    Duration requestTimeout,
+  ) async {
     // 磁盘索引命中但内存没有：先补封面，避免重复联网。
     final disk = cached(url);
     if (disk != null) {
@@ -323,7 +327,7 @@ class NetworkTagReader {
       final hydrated = await _hydrateCover(url, disk);
       if (hydrated?.hasCover == true) return hydrated;
     }
-    final head = await _fetchHead(url);
+    final head = await _fetchHead(url, requestTimeout);
     if (head == null || head.isEmpty) return null;
     NetworkHeaderTags? parsed;
     try {
@@ -398,11 +402,13 @@ class NetworkTagReader {
     if (dir == null) return;
     final hash = _hash(key);
     try {
-      await File(p.join(dir.path, '$hash$_jsonSuffix'))
-          .writeAsString(jsonEncode(info.toJson()), flush: true);
+      await File(
+        p.join(dir.path, '$hash$_jsonSuffix'),
+      ).writeAsString(jsonEncode(info.toJson()), flush: true);
       if (info.hasCover) {
-        await File(p.join(dir.path, '$hash$_coverSuffix'))
-            .writeAsBytes(info.cover!, flush: true);
+        await File(
+          p.join(dir.path, '$hash$_coverSuffix'),
+        ).writeAsBytes(info.cover!, flush: true);
       }
       _diskIndex[hash] = info;
       unawaited(_trimDisk(dir));
@@ -454,10 +460,7 @@ class NetworkTagReader {
       }
       if (files.length <= _maxDiskEntries && total <= _maxDiskBytes) return;
       files.sort(
-        (a, b) => a
-            .statSync()
-            .modified
-            .compareTo(b.statSync().modified),
+        (a, b) => a.statSync().modified.compareTo(b.statSync().modified),
       );
       var remaining = files.length;
       for (final file in files) {
@@ -473,21 +476,31 @@ class NetworkTagReader {
   }
 
   /// 只拉文件头（最多 2 MB），不会为了读封面把几十 MB 无损文件整个下载。
-  static Future<Uint8List?> _fetchHead(String url) async {
+  static Future<Uint8List?> _fetchHead(
+    String url,
+    Duration requestTimeout,
+  ) async {
     final client = http.Client();
-    try {
+    StreamIterator<List<int>>? chunks;
+    var finished = false;
+
+    Future<Uint8List?> receive() async {
       final request = http.Request('GET', Uri.parse(url))
         ..headers['Range'] = 'bytes=0-${_headBytes - 1}';
-      final response =
-          await client.send(request).timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200 && response.statusCode != 206) {
-        await response.stream.drain<void>();
+      final response = await client.send(request);
+      // A client supplied by another transport may finish send() after close().
+      if (finished ||
+          (response.statusCode != 200 && response.statusCode != 206)) {
+        unawaited(response.stream.listen(null).cancel());
         return null;
       }
+      final iterator = StreamIterator<List<int>>(response.stream);
+      chunks = iterator;
       final buffer = BytesBuilder(copy: false);
       var received = 0;
-      await for (final chunk in response.stream) {
-        if (received + chunk.length > _headBytes) {
+      while (await iterator.moveNext()) {
+        final chunk = iterator.current;
+        if (received + chunk.length >= _headBytes) {
           buffer.add(chunk.sublist(0, _headBytes - received));
           received = _headBytes;
           break;
@@ -496,11 +509,19 @@ class NetworkTagReader {
         buffer.add(chunk);
       }
       return received == 0 ? null : buffer.takeBytes();
+    }
+
+    try {
+      // One deadline includes connection, response headers and every body byte.
+      return await receive().timeout(requestTimeout);
     } catch (error) {
       _log('tag head failed: $error');
       return null;
     } finally {
+      finished = true;
       client.close();
+      final cancellation = chunks?.cancel();
+      if (cancellation != null) unawaited(cancellation);
     }
   }
 }

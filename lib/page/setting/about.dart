@@ -46,10 +46,7 @@ class About extends StatelessWidget {
           children: [
             TextSpan(
               text: '$label：',
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             ...value,
           ],
@@ -92,32 +89,59 @@ class About extends StatelessWidget {
                     _plain('v${TvAppInfo.version}'),
                   ]),
                   _infoLine(context, '基于上游', [
-                    _plain('Myune Music v$appVersion（Windows / Linux 桌面版，${TvAppInfo.upstreamOwner}）'),
+                    _plain(
+                      'Myune Music v$appVersion（Windows / Linux 桌面版，${TvAppInfo.upstreamOwner}）',
+                    ),
                   ]),
                   _infoLine(context, '开发者 / 维护者', [
-                    _plain('${TvAppInfo.developer}（GitHub: ${TvAppInfo.developerGithub}）'),
+                    _plain(
+                      '${TvAppInfo.developer}（GitHub: ${TvAppInfo.developerGithub}）',
+                    ),
                   ]),
                   _infoLine(context, '联系方式', [
-                    linkTextSpan(context, TvAppInfo.developerContact, TvAppInfo.developerContact),
+                    linkTextSpan(
+                      context,
+                      TvAppInfo.developerContact,
+                      TvAppInfo.developerContact,
+                    ),
                   ]),
                   _infoLine(context, '开源协议', [
-                    linkTextSpan(context, TvAppInfo.licenseUrl, TvAppInfo.licenseUrl),
+                    linkTextSpan(
+                      context,
+                      TvAppInfo.licenseUrl,
+                      TvAppInfo.licenseUrl,
+                    ),
                     _plain('（${TvAppInfo.license}）'),
                   ]),
                   _infoLine(context, '本改版开源仓库', [
                     linkTextSpan(context, TvAppInfo.repoUrl, TvAppInfo.repoUrl),
                   ]),
                   _infoLine(context, '上游原仓库', [
-                    linkTextSpan(context, TvAppInfo.upstreamUrl, TvAppInfo.upstreamUrl),
+                    linkTextSpan(
+                      context,
+                      TvAppInfo.upstreamUrl,
+                      TvAppInfo.upstreamUrl,
+                    ),
                   ]),
                   _infoLine(context, '问题反馈 / 检查更新', [
-                    linkTextSpan(context, TvAppInfo.issuesUrl, TvAppInfo.issuesUrl),
+                    linkTextSpan(
+                      context,
+                      TvAppInfo.issuesUrl,
+                      TvAppInfo.issuesUrl,
+                    ),
                     _plain(' · '),
-                    linkTextSpan(context, TvAppInfo.releasesUrl, TvAppInfo.releasesUrl),
+                    linkTextSpan(
+                      context,
+                      TvAppInfo.releasesUrl,
+                      TvAppInfo.releasesUrl,
+                    ),
                   ]),
 
                   const SizedBox(height: 8),
-                  const Text('电视操作', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  const Text(
+                    '电视操作',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 4),
                   const Text(
                     '方向键按视觉方向移动焦点，OK / 回车 / 空格确认，返回键逐级返回、'
@@ -126,7 +150,10 @@ class About extends StatelessWidget {
                     style: TextStyle(fontSize: 14),
                   ),
                   const SizedBox(height: 8),
-                  const Text('与上游的关系', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  const Text(
+                    '与上游的关系',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
                   const SizedBox(height: 4),
                   const Text(
                     '歌曲管理、歌单、歌词、音效 / 均衡器、播放页、主题、音频元数据等核心功能'

@@ -20,10 +20,7 @@ class ThemeSelectionScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '更改主题配色',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
+              Text('更改主题配色', style: Theme.of(context).textTheme.titleMedium),
               ElevatedButton.icon(
                 onPressed: () =>
                     _showModernColorPickerDialog(context, themeProvider),
@@ -49,6 +46,7 @@ class ThemeSelectionScreen extends StatelessWidget {
       context: context,
       builder: (context) {
         return AlertDialog(
+          scrollable: true,
           title: const Text('自定义主题颜色'),
           content: SizedBox(
             width: 320,

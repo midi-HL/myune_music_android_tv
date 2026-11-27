@@ -96,7 +96,9 @@ RemoteRangeInfo describeHttpRange({
   } else {
     // 上游忽略了 Range，退回 200：上游字节流从 0 开始，按请求终点截断。
     // `_handle` 会检测到 servedStart==0 且请求起点>0，在代理侧跳过起点字节。
-    total = (contentLength != null && contentLength >= 0) ? contentLength : null;
+    total = (contentLength != null && contentLength >= 0)
+        ? contentLength
+        : null;
     servedStart = 0;
     servedEnd = requestedEnd ?? (total != null && total > 0 ? total - 1 : null);
     if (total != null && total > 0 && servedEnd != null && servedEnd >= total) {

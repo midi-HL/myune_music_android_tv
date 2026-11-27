@@ -119,8 +119,7 @@ class KugouFetcher {
           candidateTitles: [song['songname']].whereType<String>(),
           candidateArtists: [song['singername']].whereType<String>(),
         );
-      }).toList()
-        ..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
+      }).toList()..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
       if (sortedSongs.isEmpty) return null;
       final selected = sortedSongs.first;
 

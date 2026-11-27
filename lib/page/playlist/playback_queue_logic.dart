@@ -1,6 +1,11 @@
 /// Index of the same playing item after a reorder/removal. If the playing item
 /// was removed, retain its predecessor so NEXT selects the following item.
-int reconcilePlayingIndex(List<String> paths, String currentPath, int previous, {String Function(String)? identityOf}) {
+int reconcilePlayingIndex(
+  List<String> paths,
+  String currentPath,
+  int previous, {
+  String Function(String)? identityOf,
+}) {
   final identity = identityOf ?? (String value) => value;
   final key = identity(currentPath);
   final found = paths.indexWhere((path) => identity(path) == key);
@@ -8,19 +13,26 @@ int reconcilePlayingIndex(List<String> paths, String currentPath, int previous, 
   return (previous - 1).clamp(-1, paths.length - 1).toInt();
 }
 
-int nextGaplessIndex(int currentIndex, int count, {List<int>? shuffleOrder, bool repeatOne = false}) {
+int nextGaplessIndex(
+  int currentIndex,
+  int count, {
+  List<int>? shuffleOrder,
+  bool repeatOne = false,
+}) {
   if (count <= 0) return 0;
   if (repeatOne) return currentIndex;
   if (shuffleOrder != null && shuffleOrder.length == count) {
     final position = shuffleOrder.indexOf(currentIndex);
-    if (position < 0 || position == shuffleOrder.length - 1) return shuffleOrder.first;
+    if (position < 0 || position == shuffleOrder.length - 1)
+      return shuffleOrder.first;
     return shuffleOrder[position + 1];
   }
   return (currentIndex + 1) % count;
 }
 
 /// Compute a queue edit without removing the item that is currently playing.
-({List<T> items, int currentIndex, int nextIndex, bool changed}) moveQueueItemNext<T>(
+({List<T> items, int currentIndex, int nextIndex, bool changed})
+moveQueueItemNext<T>(
   List<T> queue,
   int currentIndex,
   T item,
@@ -30,7 +42,12 @@ int nextGaplessIndex(int currentIndex, int count, {List<int>? shuffleOrder, bool
   final path = pathOf(item);
   final existing = items.indexWhere((entry) => pathOf(entry) == path);
   if (existing == currentIndex && existing >= 0) {
-    return (items: items, currentIndex: currentIndex, nextIndex: currentIndex, changed: false);
+    return (
+      items: items,
+      currentIndex: currentIndex,
+      nextIndex: currentIndex,
+      changed: false,
+    );
   }
   var current = currentIndex;
   if (existing >= 0) {

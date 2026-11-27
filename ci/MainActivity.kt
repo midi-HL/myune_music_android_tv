@@ -2,6 +2,7 @@ package com.midihl.myune_music_android
 
 import android.app.Activity
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -173,8 +174,20 @@ class MainActivity : FlutterActivity() {
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
             )
         }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, requestOpenTree)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, requestOpenTree)
+        } catch (error: ActivityNotFoundException) {
+            pendingTreeResult = null
+            result.error(
+                "PICKER_UNAVAILABLE",
+                "系统没有可用的文件夹选择器，请安装或启用系统文件管理器后重试",
+                null,
+            )
+        } catch (error: SecurityException) {
+            pendingTreeResult = null
+            result.error("PICKER_FAILED", "系统阻止打开文件夹选择器：${error.message}", null)
+        }
     }
 
     @Deprecated("Deprecated in Java")

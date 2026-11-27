@@ -333,6 +333,5 @@ class TvKeyMaps {
     AndroidKeyCode.progBlue: '蓝色键',
   };
 
-  static String describe(int keyCode) =>
-      keyLabels[keyCode] ?? '键值 $keyCode';
+  static String describe(int keyCode) => keyLabels[keyCode] ?? '键值 $keyCode';
 }

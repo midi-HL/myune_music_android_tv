@@ -51,10 +51,12 @@ class _PlayPageArrowAction extends Action<_PlayPageArrowIntent> {
     }
     // 左右只在控制栏按钮行内移动；上下保持不动，永不离开这一行。
     final moved = TvFocusController.instance.stepWithinScopedRow(
-      intent.direction, _inPlaybar,
+      intent.direction,
+      _inPlaybar,
     );
-    if (moved && (intent.direction == TraversalDirection.left ||
-        intent.direction == TraversalDirection.right)) {
+    if (moved &&
+        (intent.direction == TraversalDirection.left ||
+            intent.direction == TraversalDirection.right)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final target = FocusManager.instance.primaryFocus?.context;
         if (target != null && target.mounted && _inPlaybar(target)) {
@@ -110,16 +112,16 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
     );
     if (pending == null) return;
     // _load 的 async Future 保证回调在 build 返回之后执行。
-    unawaited(pending.then((updated) {
-      if (mounted && updated) setState(() {});
-    }));
+    unawaited(
+      pending.then((updated) {
+        if (mounted && updated) setState(() {});
+      }),
+    );
   }
 
   Future<List<Color>> _extractArtworkColors(Uint8List artwork) async {
     final cgColors = await extractColor(MemoryImage(artwork), 6);
-    return cgColors
-        .map((cg) => Color.fromARGB(255, cg.r, cg.g, cg.b))
-        .toList();
+    return cgColors.map((cg) => Color.fromARGB(255, cg.r, cg.g, cg.b)).toList();
   }
 
   List<Color> _getBackgroundColors(bool isDarkTheme) {
@@ -453,525 +455,551 @@ class _SongDetailPageState extends State<SongDetailPage> {
         textScaler: TextScaler.linear(systemTextScale.clamp(0.8, 1.0)),
       ),
       child: Shortcuts(
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.arrowUp):
-            _PlayPageArrowIntent(TraversalDirection.up),
-        SingleActivator(LogicalKeyboardKey.arrowDown):
-            _PlayPageArrowIntent(TraversalDirection.down),
-        SingleActivator(LogicalKeyboardKey.arrowLeft):
-            _PlayPageArrowIntent(TraversalDirection.left),
-        SingleActivator(LogicalKeyboardKey.arrowRight):
-            _PlayPageArrowIntent(TraversalDirection.right),
-      },
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          _PlayPageArrowIntent: _PlayPageArrowAction(),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.arrowUp): _PlayPageArrowIntent(
+            TraversalDirection.up,
+          ),
+          SingleActivator(LogicalKeyboardKey.arrowDown): _PlayPageArrowIntent(
+            TraversalDirection.down,
+          ),
+          SingleActivator(LogicalKeyboardKey.arrowLeft): _PlayPageArrowIntent(
+            TraversalDirection.left,
+          ),
+          SingleActivator(LogicalKeyboardKey.arrowRight): _PlayPageArrowIntent(
+            TraversalDirection.right,
+          ),
         },
-        child: Listener(
-      onPointerDown: (_) => _handleUserInteraction(autoHideEnabled),
-      onPointerMove: (_) => _handleUserInteraction(autoHideEnabled),
-      onPointerHover: (_) => _handleUserInteraction(autoHideEnabled),
-      onPointerSignal: (_) => _handleUserInteraction(autoHideEnabled),
-      child: MouseRegion(
-        cursor: _isHidden ? SystemMouseCursors.none : MouseCursor.defer,
-        onHover: (_) => _handleUserInteraction(autoHideEnabled),
-        child: Scaffold(
-          endDrawer: const PlayingQueueDrawer(),
-          body: BackgroundBlurWidget(
-            child: Column(
-              children: [
-                // 标题栏
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 300),
-                  opacity: _isHidden ? 0.0 : 1.0,
-                  child: IgnorePointer(
-                    ignoring: _isHidden,
-                    child: Builder(
-                      builder: (BuildContext context) {
-                        return AppWindowTitleBar(
-                          onSettingsPressed: () {
-                            Scaffold.of(context).openDrawer();
-                            TvFocusController.instance
-                                .scheduleFocusInDrawer();
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                // 主内容区域
-                Expanded(
-                  child: isPortrait
-                      ? // 竖屏：显示歌词和底部播放控制
-                        Column(
-                          children: [
-                            // 歌词区域
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.all(20 * scale),
-                                child: Center(
-                                  child: Builder(
-                                    builder: (context) {
-                                      final playlistNotifier = context
-                                          .watch<PlaylistContentNotifier>();
-                                      final currentLyrics =
-                                          playlistNotifier.currentLyrics;
-                                      if (currentLyrics.isEmpty) {
-                                        return const Center(
-                                          child: Text(
-                                            '无歌词数据',
-                                            style: TextStyle(
-                                              fontSize: 20,
-                                              color: Colors.grey,
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            _PlayPageArrowIntent: _PlayPageArrowAction(),
+          },
+          child: Listener(
+            onPointerDown: (_) => _handleUserInteraction(autoHideEnabled),
+            onPointerMove: (_) => _handleUserInteraction(autoHideEnabled),
+            onPointerHover: (_) => _handleUserInteraction(autoHideEnabled),
+            onPointerSignal: (_) => _handleUserInteraction(autoHideEnabled),
+            child: MouseRegion(
+              cursor: _isHidden ? SystemMouseCursors.none : MouseCursor.defer,
+              onHover: (_) => _handleUserInteraction(autoHideEnabled),
+              child: Scaffold(
+                endDrawer: const PlayingQueueDrawer(),
+                body: BackgroundBlurWidget(
+                  child: Column(
+                    children: [
+                      // 标题栏
+                      AnimatedOpacity(
+                        duration: const Duration(milliseconds: 300),
+                        opacity: _isHidden ? 0.0 : 1.0,
+                        child: IgnorePointer(
+                          ignoring: _isHidden,
+                          child: Builder(
+                            builder: (BuildContext context) {
+                              return AppWindowTitleBar(
+                                onSettingsPressed: () {
+                                  Scaffold.of(context).openDrawer();
+                                  TvFocusController.instance
+                                      .scheduleFocusInDrawer();
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      // 主内容区域
+                      Expanded(
+                        child: isPortrait
+                            ? // 竖屏：显示歌词和底部播放控制
+                              Column(
+                                children: [
+                                  // 歌词区域
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(20 * scale),
+                                      child: Center(
+                                        child: Builder(
+                                          builder: (context) {
+                                            final playlistNotifier = context
+                                                .watch<
+                                                  PlaylistContentNotifier
+                                                >();
+                                            final currentLyrics =
+                                                playlistNotifier.currentLyrics;
+                                            if (currentLyrics.isEmpty) {
+                                              return const Center(
+                                                child: Text(
+                                                  '无歌词数据',
+                                                  style: TextStyle(
+                                                    fontSize: 20,
+                                                    color: Colors.grey,
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                            return StreamBuilder<int>(
+                                              stream: playlistNotifier
+                                                  .lyricLineIndexStream,
+                                              initialData: playlistNotifier
+                                                  .currentLyricLineIndex,
+                                              builder: (context, snapshot) {
+                                                // 歌词行是 TextButton，原本每行都能拿焦点。
+                                                // 遥控器会把初始焦点落在歌词上、按左右又丢焦点；
+                                                // 这里让歌词退出 D-pad 焦点链（鼠标 / 触摸点击
+                                                // seek 不受影响），焦点只落在播放控件上。
+                                                return ExcludeFocus(
+                                                  child: LyricsView(
+                                                    maxLinesPerLyric: context
+                                                        .watch<
+                                                          SettingsProvider
+                                                        >()
+                                                        .maxLinesPerLyric,
+                                                    onTapLine: (index) {
+                                                      playlistNotifier
+                                                          .seekToLyricLine(
+                                                            index,
+                                                          );
+                                                    },
+                                                  ),
+                                                );
+                                              },
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  // 底部播放控制栏
+                                  AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 300),
+                                    opacity: _isHidden ? 0.0 : 1.0,
+                                    child: IgnorePointer(
+                                      ignoring: _isHidden,
+                                      child: const PortraitPlaybar(),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final width = constraints.maxWidth;
+                                  // Give the controls their touch width when the lyrics
+                                  // can still use at least half of the horizontal space.
+                                  final preferredInset = 80 * scale;
+                                  final controlWidth =
+                                      Playbar.minimumControlsWidth(scale);
+                                  final inset = math.min(
+                                    preferredInset,
+                                    math.max(0.0, width * 0.54 - controlWidth),
+                                  );
+                                  final available = width - inset;
+                                  final playerWidth = math.min(
+                                    width * 0.54,
+                                    math.max(available * 0.4, controlWidth),
+                                  );
+                                  return Row(
+                                    children: [
+                                      SizedBox(width: inset),
+                                      // 左侧歌曲信息和播放控制区域
+                                      SizedBox(
+                                        width: playerWidth,
+                                        child: Padding(
+                                          padding: EdgeInsets.only(
+                                            top: 10 * scale,
+                                            bottom: 55 * scale,
+                                          ),
+                                          child: Center(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.center,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                // Give the controls their full height and
+                                                // let the cover use the remaining space.
+                                                Flexible(
+                                                  child: Consumer<PlaylistContentNotifier>(
+                                                    builder:
+                                                        (
+                                                          context,
+                                                          playlistNotifier,
+                                                          child,
+                                                        ) {
+                                                          final currentSong =
+                                                              playlistNotifier
+                                                                  .currentSong;
+                                                          // B 站 / 网盘歌曲只带封面 URL，这里按需下载回填。
+                                                          _ensureArtwork(
+                                                            currentSong,
+                                                          );
+                                                          final embedded =
+                                                              currentSong
+                                                                  ?.albumArt;
+                                                          final Uint8List?
+                                                          coverArt =
+                                                              (embedded !=
+                                                                      null &&
+                                                                  embedded
+                                                                      .isNotEmpty)
+                                                              ? embedded
+                                                              : (_artworkSongPath ==
+                                                                        currentSong
+                                                                            ?.filePath
+                                                                    ? _networkArtwork
+                                                                    : null);
+                                                          return LayoutBuilder(
+                                                            builder:
+                                                                (
+                                                                  context,
+                                                                  constraints,
+                                                                ) {
+                                                                  final w =
+                                                                      constraints
+                                                                          .maxWidth;
+                                                                  // 基于窗口分辨率缩放系数计算封面大小，同时不超过父容器宽度
+                                                                  final double
+                                                                  baseImageSize =
+                                                                      310.0 *
+                                                                      scale;
+                                                                  final double
+                                                                  imageSize =
+                                                                      math.min(
+                                                                        w,
+                                                                        baseImageSize,
+                                                                      );
+
+                                                                  // 歌曲名 / 作曲家：这是最重要的视觉对齐项。
+                                                                  //
+                                                                  // 历史问题：原实现 (imageSize*0.05).clamp(20/visual,
+                                                                  // 32/visual) 在电视分辨率下恒命中下限 20/visual；
+                                                                  // v1.5.0 误把「锁到桌面基准 20/visual」当成修复，
+                                                                  // 数值与该下限完全相同，A/B 截图证明像素零变化。
+                                                                  //
+                                                                  // 真正原因：电视把 720p 画面放大到 1080p 面板，
+                                                                  // 同样的逻辑字号在物理上被放大，观感明显大于电脑窗口。
+                                                                  // 因此这里显式降到 15 / 10.5「视觉像素」，且不再经过
+                                                                  // 任何 clamp（避免又被下限吃掉），按 1/visualScale
+                                                                  // 转成逻辑像素。桌面端 visualScale=1.0。
+                                                                  final double
+                                                                  titleFontSize =
+                                                                      15.0 /
+                                                                      visual;
+                                                                  final double
+                                                                  artistFontSize =
+                                                                      10.5 /
+                                                                      visual;
+
+                                                                  final borderRadius =
+                                                                      BorderRadius.circular(
+                                                                        12,
+                                                                      );
+                                                                  const Widget
+                                                                  fallback = Icon(
+                                                                    Icons
+                                                                        .music_note,
+                                                                    size: 72,
+                                                                    color: Colors
+                                                                        .black12,
+                                                                  );
+
+                                                                  return Column(
+                                                                    mainAxisSize:
+                                                                        MainAxisSize
+                                                                            .min,
+                                                                    crossAxisAlignment:
+                                                                        CrossAxisAlignment
+                                                                            .center,
+                                                                    children: [
+                                                                      Flexible(
+                                                                        child: SizedBox(
+                                                                          width:
+                                                                              imageSize,
+                                                                          child: Column(
+                                                                            mainAxisSize:
+                                                                                MainAxisSize.min,
+                                                                            crossAxisAlignment:
+                                                                                CrossAxisAlignment.stretch,
+                                                                            children: [
+                                                                              SizedBox(
+                                                                                height:
+                                                                                    45 *
+                                                                                    scale,
+                                                                              ),
+                                                                              // 歌曲标题
+                                                                              AnimatedAlign(
+                                                                                duration: const Duration(
+                                                                                  milliseconds: 500,
+                                                                                ),
+                                                                                curve: Curves.easeInOut,
+                                                                                alignment: _isHidden
+                                                                                    ? Alignment.centerLeft
+                                                                                    : Alignment.center,
+                                                                                child: AnimatedPadding(
+                                                                                  duration: const Duration(
+                                                                                    milliseconds: 500,
+                                                                                  ),
+                                                                                  curve: Curves.easeInOut,
+                                                                                  padding: EdgeInsets.only(
+                                                                                    left: _isHidden
+                                                                                        ? 2.0 *
+                                                                                              scale
+                                                                                        : 0.0,
+                                                                                  ),
+                                                                                  child: Text(
+                                                                                    currentSong?.title ??
+                                                                                        '未知歌曲',
+                                                                                    style: TextStyle(
+                                                                                      fontSize: titleFontSize,
+                                                                                      fontWeight: FontWeight.w600,
+                                                                                    ),
+                                                                                    textAlign: _isHidden
+                                                                                        ? TextAlign.left
+                                                                                        : TextAlign.center,
+                                                                                    overflow: TextOverflow.ellipsis,
+                                                                                    maxLines: 1,
+                                                                                    softWrap: false,
+                                                                                  ),
+                                                                                ),
+                                                                              ),
+                                                                              // 艺术家
+                                                                              AnimatedAlign(
+                                                                                duration: const Duration(
+                                                                                  milliseconds: 500,
+                                                                                ),
+                                                                                curve: Curves.easeInOut,
+                                                                                alignment: _isHidden
+                                                                                    ? Alignment.centerLeft
+                                                                                    : Alignment.center,
+                                                                                child: AnimatedPadding(
+                                                                                  duration: const Duration(
+                                                                                    milliseconds: 500,
+                                                                                  ),
+                                                                                  curve: Curves.easeInOut,
+                                                                                  padding: EdgeInsets.only(
+                                                                                    left: _isHidden
+                                                                                        ? 2.0 *
+                                                                                              scale
+                                                                                        : 0.0,
+                                                                                  ),
+                                                                                  child: Text(
+                                                                                    currentSong !=
+                                                                                            null
+                                                                                        ? context
+                                                                                                  .watch<
+                                                                                                    SettingsProvider
+                                                                                                  >()
+                                                                                                  .showAlbumName
+                                                                                              ? '${currentSong.artist} - ${currentSong.album}'
+                                                                                              : currentSong.artist
+                                                                                        : '未知歌手',
+                                                                                    style: TextStyle(
+                                                                                      fontSize: artistFontSize,
+                                                                                      color:
+                                                                                          Theme.of(
+                                                                                            context,
+                                                                                          ).colorScheme.onSurface.withValues(
+                                                                                            alpha: 0.7,
+                                                                                          ),
+                                                                                    ),
+                                                                                    textAlign: _isHidden
+                                                                                        ? TextAlign.left
+                                                                                        : TextAlign.center,
+                                                                                    maxLines: 1,
+                                                                                    overflow: TextOverflow.clip,
+                                                                                    softWrap: false,
+                                                                                  ),
+                                                                                ),
+                                                                              ),
+                                                                              SizedBox(
+                                                                                height:
+                                                                                    6 *
+                                                                                    scale,
+                                                                              ),
+                                                                              // 专辑封面
+                                                                              Flexible(
+                                                                                child: LayoutBuilder(
+                                                                                  builder:
+                                                                                      (
+                                                                                        context,
+                                                                                        constraints,
+                                                                                      ) => Center(
+                                                                                        heightFactor: 1,
+                                                                                        child: SizedBox.square(
+                                                                                          dimension: math.min(
+                                                                                            imageSize,
+                                                                                            constraints.maxHeight,
+                                                                                          ),
+                                                                                          child: DecoratedBox(
+                                                                                            decoration: BoxDecoration(
+                                                                                              borderRadius: borderRadius,
+                                                                                              boxShadow: [
+                                                                                                BoxShadow(
+                                                                                                  color: Colors.black.withValues(
+                                                                                                    alpha: 0.3,
+                                                                                                  ),
+                                                                                                  blurRadius: 12,
+                                                                                                  offset: const Offset(
+                                                                                                    0,
+                                                                                                    2,
+                                                                                                  ),
+                                                                                                ),
+                                                                                              ],
+                                                                                            ),
+                                                                                            child: ClipRRect(
+                                                                                              borderRadius: borderRadius,
+                                                                                              child: AspectRatio(
+                                                                                                aspectRatio: 1,
+                                                                                                child:
+                                                                                                    (coverArt !=
+                                                                                                            null &&
+                                                                                                        coverArt.isNotEmpty)
+                                                                                                    ? Image.memory(
+                                                                                                        coverArt,
+                                                                                                        // 按方形容器等比裁切缩放；B 站封面
+                                                                                                        // 多为 16:9，cover 保证不变形。
+                                                                                                        fit: BoxFit.cover,
+                                                                                                        cacheWidth:
+                                                                                                            (imageSize *
+                                                                                                                    2)
+                                                                                                                .round(),
+                                                                                                        filterQuality: FilterQuality.medium,
+                                                                                                        errorBuilder:
+                                                                                                            (
+                                                                                                              _,
+                                                                                                              __,
+                                                                                                              ___,
+                                                                                                            ) => fallback,
+                                                                                                      )
+                                                                                                    : const ColoredBox(
+                                                                                                        color: Colors.black12,
+                                                                                                        child: Center(
+                                                                                                          child: fallback,
+                                                                                                        ),
+                                                                                                      ),
+                                                                                              ),
+                                                                                            ),
+                                                                                          ),
+                                                                                        ),
+                                                                                      ),
+                                                                                ),
+                                                                              ),
+                                                                            ],
+                                                                          ),
+                                                                        ),
+                                                                      ),
+                                                                      SizedBox(
+                                                                        height:
+                                                                            8 *
+                                                                            scale,
+                                                                      ),
+                                                                      // 播放控制区域
+                                                                      AnimatedOpacity(
+                                                                        duration: const Duration(
+                                                                          milliseconds:
+                                                                              300,
+                                                                        ),
+                                                                        opacity:
+                                                                            _isHidden
+                                                                            ? 0.0
+                                                                            : 1.0,
+                                                                        child: IgnorePointer(
+                                                                          ignoring:
+                                                                              _isHidden,
+                                                                          child:
+                                                                              const Playbar(),
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  );
+                                                                },
+                                                          );
+                                                        },
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                        );
-                                      }
-                                      return StreamBuilder<int>(
-                                        stream: playlistNotifier
-                                            .lyricLineIndexStream,
-                                        initialData: playlistNotifier
-                                            .currentLyricLineIndex,
-                                        builder: (context, snapshot) {
-                                          // 歌词行是 TextButton，原本每行都能拿焦点。
-                                          // 遥控器会把初始焦点落在歌词上、按左右又丢焦点；
-                                          // 这里让歌词退出 D-pad 焦点链（鼠标 / 触摸点击
-                                          // seek 不受影响），焦点只落在播放控件上。
-                                          return ExcludeFocus(
-                                            child: LyricsView(
-                                              maxLinesPerLyric: context
-                                                  .watch<SettingsProvider>()
-                                                  .maxLinesPerLyric,
-                                              onTapLine: (index) {
-                                                playlistNotifier
-                                                    .seekToLyricLine(index);
+                                        ),
+                                      ),
+                                      // 歌词区域
+                                      Expanded(
+                                        child: Padding(
+                                          padding: EdgeInsets.only(
+                                            left: math.min(
+                                              preferredInset,
+                                              width * 0.1,
+                                            ),
+                                            right: math.min(
+                                              preferredInset,
+                                              width * 0.1,
+                                            ),
+                                            top: 20 * scale,
+                                            bottom: 40 * scale,
+                                          ),
+                                          child: Center(
+                                            child: Builder(
+                                              builder: (context) {
+                                                final playlistNotifier = context
+                                                    .watch<
+                                                      PlaylistContentNotifier
+                                                    >();
+                                                final currentLyrics =
+                                                    playlistNotifier
+                                                        .currentLyrics;
+                                                if (currentLyrics.isEmpty) {
+                                                  return const Center(
+                                                    child: Text(
+                                                      '无歌词数据',
+                                                      style: TextStyle(
+                                                        fontSize: 20,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                                return StreamBuilder<int>(
+                                                  stream: playlistNotifier
+                                                      .lyricLineIndexStream,
+                                                  initialData: playlistNotifier
+                                                      .currentLyricLineIndex,
+                                                  builder: (context, snapshot) {
+                                                    // 歌词行是 TextButton，原本每行都能拿焦点。
+                                                    // 遥控器会把初始焦点落在歌词上、按左右又丢焦点；
+                                                    // 这里让歌词退出 D-pad 焦点链（鼠标 / 触摸点击
+                                                    // seek 不受影响），焦点只落在播放控件上。
+                                                    return ExcludeFocus(
+                                                      child: LyricsView(
+                                                        maxLinesPerLyric: context
+                                                            .watch<
+                                                              SettingsProvider
+                                                            >()
+                                                            .maxLinesPerLyric,
+                                                        onTapLine: (index) {
+                                                          playlistNotifier
+                                                              .seekToLyricLine(
+                                                                index,
+                                                              );
+                                                        },
+                                                      ),
+                                                    );
+                                                  },
+                                                );
                                               },
                                             ),
-                                          );
-                                        },
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                            // 底部播放控制栏
-                            AnimatedOpacity(
-                              duration: const Duration(milliseconds: 300),
-                              opacity: _isHidden ? 0.0 : 1.0,
-                              child: IgnorePointer(
-                                ignoring: _isHidden,
-                                child: const PortraitPlaybar(),
-                              ),
-                            ),
-                          ],
-                        )
-                      : LayoutBuilder(builder: (context, constraints) {
-                        final width = constraints.maxWidth;
-                        // Give the controls their touch width when the lyrics
-                        // can still use at least half of the horizontal space.
-                        final preferredInset = 80 * scale;
-                        final controlWidth = Playbar.minimumControlsWidth(scale);
-                        final inset = math.min(
-                          preferredInset,
-                          math.max(0.0, width * 0.54 - controlWidth),
-                        );
-                        final available = width - inset;
-                        final playerWidth = math.min(
-                          width * 0.54,
-                          math.max(available * 0.4, controlWidth),
-                        );
-                        return Row(
-                          children: [
-                            SizedBox(width: inset),
-                            // 左侧歌曲信息和播放控制区域
-                            SizedBox(
-                              width: playerWidth,
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  top: 10 * scale,
-                                  bottom: 55 * scale,
-                                ),
-                                child: Center(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      // Give the controls their full height and
-                                      // let the cover use the remaining space.
-                                      Flexible(
-                                        child: Consumer<PlaylistContentNotifier>(
-                                        builder: (context, playlistNotifier, child) {
-                                          final currentSong =
-                                              playlistNotifier.currentSong;
-                                          // B 站 / 网盘歌曲只带封面 URL，这里按需下载回填。
-                                          _ensureArtwork(currentSong);
-                                          final embedded = currentSong?.albumArt;
-                                          final Uint8List? coverArt =
-                                              (embedded != null &&
-                                                      embedded.isNotEmpty)
-                                                  ? embedded
-                                                  : (_artworkSongPath ==
-                                                          currentSong?.filePath
-                                                      ? _networkArtwork
-                                                      : null);
-                                          return LayoutBuilder(
-                                            builder: (context, constraints) {
-                                              final w = constraints.maxWidth;
-                                              // 基于窗口分辨率缩放系数计算封面大小，同时不超过父容器宽度
-                                              final double baseImageSize =
-                                                  310.0 * scale;
-                                              final double imageSize = math.min(
-                                                w,
-                                                baseImageSize,
-                                              );
-
-                                              // 歌曲名 / 作曲家：这是最重要的视觉对齐项。
-                                              //
-                                              // 历史问题：原实现 (imageSize*0.05).clamp(20/visual,
-                                              // 32/visual) 在电视分辨率下恒命中下限 20/visual；
-                                              // v1.5.0 误把「锁到桌面基准 20/visual」当成修复，
-                                              // 数值与该下限完全相同，A/B 截图证明像素零变化。
-                                              //
-                                              // 真正原因：电视把 720p 画面放大到 1080p 面板，
-                                              // 同样的逻辑字号在物理上被放大，观感明显大于电脑窗口。
-                                              // 因此这里显式降到 15 / 10.5「视觉像素」，且不再经过
-                                              // 任何 clamp（避免又被下限吃掉），按 1/visualScale
-                                              // 转成逻辑像素。桌面端 visualScale=1.0。
-                                              final double titleFontSize =
-                                                  15.0 / visual;
-                                              final double artistFontSize =
-                                                  10.5 / visual;
-
-                                              final borderRadius =
-                                                  BorderRadius.circular(12);
-                                              const Widget fallback = Icon(
-                                                Icons.music_note,
-                                                size: 72,
-                                                color: Colors.black12,
-                                              );
-
-                                              return Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.center,
-                                                children: [
-                                                  Flexible(
-                                                    child: SizedBox(
-                                                    width: imageSize,
-                                                    child: Column(
-                                                      mainAxisSize: MainAxisSize.min,
-                                                      crossAxisAlignment:
-                                                          CrossAxisAlignment
-                                                              .stretch,
-                                                      children: [
-                                                        SizedBox(
-                                                          height: 45 * scale,
-                                                        ),
-                                                        // 歌曲标题
-                                                        AnimatedAlign(
-                                                          duration:
-                                                              const Duration(
-                                                                milliseconds:
-                                                                    500,
-                                                              ),
-                                                          curve:
-                                                              Curves.easeInOut,
-                                                          alignment: _isHidden
-                                                              ? Alignment
-                                                                    .centerLeft
-                                                              : Alignment
-                                                                    .center,
-                                                          child: AnimatedPadding(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      500,
-                                                                ),
-                                                            curve: Curves
-                                                                .easeInOut,
-                                                            padding:
-                                                                EdgeInsets.only(
-                                                                  left:
-                                                                      _isHidden
-                                                                      ? 2.0 *
-                                                                            scale
-                                                                      : 0.0,
-                                                                ),
-                                                            child: Text(
-                                                              currentSong
-                                                                      ?.title ??
-                                                                  '未知歌曲',
-                                                              style: TextStyle(
-                                                                fontSize:
-                                                                    titleFontSize,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w600,
-                                                              ),
-                                                              textAlign:
-                                                                  _isHidden
-                                                                  ? TextAlign
-                                                                        .left
-                                                                  : TextAlign
-                                                                        .center,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              maxLines: 1,
-                                                              softWrap: false,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        // 艺术家
-                                                        AnimatedAlign(
-                                                          duration:
-                                                              const Duration(
-                                                                milliseconds:
-                                                                    500,
-                                                              ),
-                                                          curve:
-                                                              Curves.easeInOut,
-                                                          alignment: _isHidden
-                                                              ? Alignment
-                                                                    .centerLeft
-                                                              : Alignment
-                                                                    .center,
-                                                          child: AnimatedPadding(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      500,
-                                                                ),
-                                                            curve: Curves
-                                                                .easeInOut,
-                                                            padding:
-                                                                EdgeInsets.only(
-                                                                  left:
-                                                                      _isHidden
-                                                                      ? 2.0 *
-                                                                            scale
-                                                                      : 0.0,
-                                                                ),
-                                                            child: Text(
-                                                              currentSong !=
-                                                                      null
-                                                                  ? context
-                                                                            .watch<
-                                                                              SettingsProvider
-                                                                            >()
-                                                                            .showAlbumName
-                                                                        ? '${currentSong.artist} - ${currentSong.album}'
-                                                                        : currentSong
-                                                                              .artist
-                                                                  : '未知歌手',
-                                                              style: TextStyle(
-                                                                fontSize:
-                                                                    artistFontSize,
-                                                                color:
-                                                                    Theme.of(
-                                                                          context,
-                                                                        )
-                                                                        .colorScheme
-                                                                        .onSurface
-                                                                        .withValues(
-                                                                          alpha:
-                                                                              0.7,
-                                                                        ),
-                                                              ),
-                                                              textAlign:
-                                                                  _isHidden
-                                                                  ? TextAlign
-                                                                        .left
-                                                                  : TextAlign
-                                                                        .center,
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .clip,
-                                                              softWrap: false,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        SizedBox(
-                                                          height: 6 * scale,
-                                                        ),
-                                                        // 专辑封面
-                                                        Flexible(
-                                                          child: LayoutBuilder(
-                                                            builder: (context, constraints) => Center(
-                                                              heightFactor: 1,
-                                                              child: SizedBox.square(
-                                                          dimension: math.min(
-                                                            imageSize,
-                                                            constraints.maxHeight,
-                                                          ),
-                                                          child: DecoratedBox(
-                                                            decoration: BoxDecoration(
-                                                              borderRadius:
-                                                                  borderRadius,
-                                                              boxShadow: [
-                                                                BoxShadow(
-                                                                  color: Colors
-                                                                      .black
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            0.3,
-                                                                      ),
-                                                                  blurRadius:
-                                                                      12,
-                                                                  offset:
-                                                                      const Offset(
-                                                                        0,
-                                                                        2,
-                                                                      ),
-                                                                ),
-                                                              ],
-                                                            ),
-                                                            child: ClipRRect(
-                                                              borderRadius:
-                                                                  borderRadius,
-                                                              child: AspectRatio(
-                                                                aspectRatio: 1,
-                                                                child:
-                                                                    (coverArt !=
-                                                                            null &&
-                                                                        coverArt
-                                                                            .isNotEmpty)
-                                                                    ? Image.memory(
-                                                                        coverArt,
-                                                                        // 按方形容器等比裁切缩放；B 站封面
-                                                                        // 多为 16:9，cover 保证不变形。
-                                                                        fit: BoxFit
-                                                                            .cover,
-                                                                        cacheWidth:
-                                                                            (imageSize *
-                                                                                    2)
-                                                                                .round(),
-                                                                        filterQuality:
-                                                                            FilterQuality
-                                                                                .medium,
-                                                                        errorBuilder:
-                                                                            (
-                                                                              _,
-                                                                              __,
-                                                                              ___,
-                                                                            ) =>
-                                                                                fallback,
-                                                                      )
-                                                                    : const ColoredBox(
-                                                                        color: Colors
-                                                                            .black12,
-                                                                        child: Center(
-                                                                          child:
-                                                                              fallback,
-                                                                        ),
-                                                                      ),
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    ),
-                                                  ),
-                                                  SizedBox(height: 8 * scale),
-                                                  // 播放控制区域
-                                                  AnimatedOpacity(
-                                                    duration: const Duration(
-                                                      milliseconds: 300,
-                                                    ),
-                                                    opacity: _isHidden
-                                                        ? 0.0
-                                                        : 1.0,
-                                                    child: IgnorePointer(
-                                                      ignoring: _isHidden,
-                                                      child: const Playbar(),
-                                                    ),
-                                                  ),
-                                                ],
-                                              );
-                                            },
-                                          );
-                                        },
+                                          ),
                                         ),
                                       ),
                                     ],
-                                  ),
-                                ),
+                                  );
+                                },
                               ),
-                            ),
-                            // 歌词区域
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  left: math.min(preferredInset, width * 0.1),
-                                  right: math.min(preferredInset, width * 0.1),
-                                  top: 20 * scale,
-                                  bottom: 40 * scale,
-                                ),
-                                child: Center(
-                                  child: Builder(
-                                    builder: (context) {
-                                      final playlistNotifier = context
-                                          .watch<PlaylistContentNotifier>();
-                                      final currentLyrics =
-                                          playlistNotifier.currentLyrics;
-                                      if (currentLyrics.isEmpty) {
-                                        return const Center(
-                                          child: Text(
-                                            '无歌词数据',
-                                            style: TextStyle(
-                                              fontSize: 20,
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                      return StreamBuilder<int>(
-                                        stream: playlistNotifier
-                                            .lyricLineIndexStream,
-                                        initialData: playlistNotifier
-                                            .currentLyricLineIndex,
-                                        builder: (context, snapshot) {
-                                          // 歌词行是 TextButton，原本每行都能拿焦点。
-                                          // 遥控器会把初始焦点落在歌词上、按左右又丢焦点；
-                                          // 这里让歌词退出 D-pad 焦点链（鼠标 / 触摸点击
-                                          // seek 不受影响），焦点只落在播放控件上。
-                                          return ExcludeFocus(
-                                            child: LyricsView(
-                                              maxLinesPerLyric: context
-                                                  .watch<SettingsProvider>()
-                                                  .maxLinesPerLyric,
-                                              onTapLine: (index) {
-                                                playlistNotifier
-                                                    .seekToLyricLine(index);
-                                              },
-                                            ),
-                                          );
-                                        },
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      }),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+                drawer: const LyricsSettingsDrawer(),
+              ),
             ),
           ),
-          drawer: const LyricsSettingsDrawer(),
         ),
-      ),
-        ),
-      ),
       ),
     );
   }

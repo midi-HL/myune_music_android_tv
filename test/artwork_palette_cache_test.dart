@@ -34,29 +34,24 @@ void main() {
   });
   tearDown(() => cache.dispose());
 
-  Future<bool>? update(
-    String? path,
-    Uint8List? artwork, {
-    bool dark = false,
-  }) {
-    return cache.update(
-      songPath: path,
-      artwork: artwork,
-      isDarkTheme: dark,
-    );
+  Future<bool>? update(String? path, Uint8List? artwork, {bool dark = false}) {
+    return cache.update(songPath: path, artwork: artwork, isDarkTheme: dark);
   }
 
-  test('unchanged request is shared while pending and after completion', () async {
-    final pending = update('/A', artworkA)!;
-    expect(update('/A', artworkA), isNull);
-    expect(extract.requests, hasLength(1));
-    extract.requests.single.complete([_red]);
-    expect(await pending, isTrue);
-    expect(cache.colors, hasLength(4));
-    expect(cache.colors!.toSet(), hasLength(1));
-    expect(update('/A', artworkA), isNull);
-    expect(extract.requests, hasLength(1));
-  });
+  test(
+    'unchanged request is shared while pending and after completion',
+    () async {
+      final pending = update('/A', artworkA)!;
+      expect(update('/A', artworkA), isNull);
+      expect(extract.requests, hasLength(1));
+      extract.requests.single.complete([_red]);
+      expect(await pending, isTrue);
+      expect(cache.colors, hasLength(4));
+      expect(cache.colors!.toSet(), hasLength(1));
+      expect(update('/A', artworkA), isNull);
+      expect(extract.requests, hasLength(1));
+    },
+  );
 
   test('A artwork returns after visiting a song without artwork', () async {
     final first = update('/A', artworkA)!;
@@ -73,62 +68,80 @@ void main() {
     expect(cache.colors, orderedEquals(original!));
   });
 
-  test('same song and artwork get new colours when the theme changes', () async {
-    final lightRequest = update('/A', artworkA)!;
-    extract.requests[0].complete([_red]);
-    expect(await lightRequest, isTrue);
-    final light = cache.colors!.first;
+  test(
+    'same song and artwork get new colours when the theme changes',
+    () async {
+      final lightRequest = update('/A', artworkA)!;
+      extract.requests[0].complete([_red]);
+      expect(await lightRequest, isTrue);
+      final light = cache.colors!.first;
 
-    final darkRequest = update('/A', artworkA, dark: true)!;
-    expect(cache.colors, isNull);
-    extract.requests[1].complete([_red]);
-    expect(await darkRequest, isTrue);
-    final dark = cache.colors!.first;
-    expect(dark, isNot(light));
-    expect(HSLColor.fromColor(light).lightness, inInclusiveRange(0.346, 0.554));
-    expect(HSLColor.fromColor(dark).lightness, inInclusiveRange(0.076, 0.184));
+      final darkRequest = update('/A', artworkA, dark: true)!;
+      expect(cache.colors, isNull);
+      extract.requests[1].complete([_red]);
+      expect(await darkRequest, isTrue);
+      final dark = cache.colors!.first;
+      expect(dark, isNot(light));
+      expect(
+        HSLColor.fromColor(light).lightness,
+        inInclusiveRange(0.346, 0.554),
+      );
+      expect(
+        HSLColor.fromColor(dark).lightness,
+        inInclusiveRange(0.076, 0.184),
+      );
 
-    final lightAgain = update('/A', artworkA)!;
-    extract.requests[2].complete([_red]);
-    expect(await lightAgain, isTrue);
-    expect(cache.colors!.first, light);
-  });
+      final lightAgain = update('/A', artworkA)!;
+      extract.requests[2].complete([_red]);
+      expect(await lightAgain, isTrue);
+      expect(cache.colors!.first, light);
+    },
+  );
 
-  test('new artwork at the same path supersedes an in-flight extraction', () async {
-    final oldRequest = update('/A', artworkA)!;
-    final newRequest = update('/A', artworkB)!;
-    expect(extract.artworks, [same(artworkA), same(artworkB)]);
-    expect(extract.requests, hasLength(2));
-    extract.requests[1].complete([_blue]);
-    expect(await newRequest, isTrue);
-    final current = cache.colors;
-    extract.requests[0].complete([_red]);
-    expect(await oldRequest, isFalse);
-    expect(cache.colors, same(current));
-  });
+  test(
+    'new artwork at the same path supersedes an in-flight extraction',
+    () async {
+      final oldRequest = update('/A', artworkA)!;
+      final newRequest = update('/A', artworkB)!;
+      expect(extract.artworks, [same(artworkA), same(artworkB)]);
+      expect(extract.requests, hasLength(2));
+      extract.requests[1].complete([_blue]);
+      expect(await newRequest, isTrue);
+      final current = cache.colors;
+      extract.requests[0].complete([_red]);
+      expect(await oldRequest, isFalse);
+      expect(cache.colors, same(current));
+    },
+  );
 
-  test('song path changes supersede older results even for shared artwork', () async {
-    final oldRequest = update('/A', artworkA)!;
-    final newRequest = update('/B', artworkA)!;
-    extract.requests[1].complete([_blue]);
-    expect(await newRequest, isTrue);
-    final current = cache.colors;
-    extract.requests[0].complete([_red]);
-    expect(await oldRequest, isFalse);
-    expect(cache.colors, same(current));
-  });
+  test(
+    'song path changes supersede older results even for shared artwork',
+    () async {
+      final oldRequest = update('/A', artworkA)!;
+      final newRequest = update('/B', artworkA)!;
+      extract.requests[1].complete([_blue]);
+      expect(await newRequest, isTrue);
+      final current = cache.colors;
+      extract.requests[0].complete([_red]);
+      expect(await oldRequest, isFalse);
+      expect(cache.colors, same(current));
+    },
+  );
 
-  test('returning to A cannot revive its request from before missing artwork', () async {
-    final oldRequest = update('/A', artworkA)!;
-    expect(update('/B', null), isNull);
-    final restored = update('/A', artworkA)!;
-    extract.requests[0].complete([_red]);
-    expect(await oldRequest, isFalse);
-    expect(cache.colors, isNull);
-    extract.requests[1].complete([_blue]);
-    expect(await restored, isTrue);
-    expect(cache.colors, isNotNull);
-  });
+  test(
+    'returning to A cannot revive its request from before missing artwork',
+    () async {
+      final oldRequest = update('/A', artworkA)!;
+      expect(update('/B', null), isNull);
+      final restored = update('/A', artworkA)!;
+      extract.requests[0].complete([_red]);
+      expect(await oldRequest, isFalse);
+      expect(cache.colors, isNull);
+      extract.requests[1].complete([_blue]);
+      expect(await restored, isTrue);
+      expect(cache.colors, isNotNull);
+    },
+  );
 
   test('no current song invalidates pending extraction', () async {
     final pending = update('/A', artworkA)!;

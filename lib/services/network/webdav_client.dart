@@ -94,12 +94,12 @@ class WebDavClient {
         ..headers['Depth'] = '1'
         ..headers['Content-Type'] = 'application/xml; charset=utf-8'
         ..body = _propfindBody;
-      final response = await client.send(request).timeout(
-            const Duration(seconds: 20),
-          );
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 20));
       final body = await response.stream.bytesToString().timeout(
-            const Duration(seconds: 30),
-          );
+        const Duration(seconds: 30),
+      );
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw Exception(
           'WebDAV PROPFIND 失败（HTTP ${response.statusCode}）：'
@@ -128,8 +128,7 @@ class WebDavClient {
     final client = http.Client();
     try {
       final target = uriFor(href);
-      final request = http.Request('GET', target)
-        ..headers.addAll(_authHeaders);
+      final request = http.Request('GET', target)..headers.addAll(_authHeaders);
       final range = formatRangeHeader(start, end);
       if (range.isNotEmpty) request.headers['Range'] = range;
       final response = await client.send(request).timeout(headerTimeout);
@@ -152,7 +151,8 @@ class WebDavClient {
         totalLength: info.totalLength,
         servedStart: info.servedStart,
         servedEnd: info.servedEnd,
-        contentType: response.headers['content-type'] ??
+        contentType:
+            response.headers['content-type'] ??
             guessContentType(remoteEntryName(href, isDirectory: false)),
         close: () async {
           client.close();

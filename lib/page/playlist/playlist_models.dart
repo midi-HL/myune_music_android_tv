@@ -22,9 +22,13 @@ class Song {
     this.albumArt,
     this.duration,
     this.trackNumber,
-  }) : normalizedPath = filePath.contains('://') ||
-           filePath.startsWith('bilibili:') || filePath.startsWith('nas:') ||
-           filePath.startsWith('gd:') ? filePath : p.normalize(filePath);
+  }) : normalizedPath =
+           filePath.contains('://') ||
+               filePath.startsWith('bilibili:') ||
+               filePath.startsWith('nas:') ||
+               filePath.startsWith('gd:')
+           ? filePath
+           : p.normalize(filePath);
 
   /// 封面写入 JSON，让「收藏 / 历史播放」里的网络媒体在应用重启后
   /// 仍能直接显示封面。设置上限避免 shared_preferences 被超大图撑爆。
@@ -234,12 +238,19 @@ class PlaybackState {
   final String? songPath;
   final List<int>? shuffleOrder;
 
-  PlaybackState({this.playlistId, required this.songIndex, this.usesQueue = false,
-    this.songPath, this.shuffleOrder});
+  PlaybackState({
+    this.playlistId,
+    required this.songIndex,
+    this.usesQueue = false,
+    this.songPath,
+    this.shuffleOrder,
+  });
 
   Map<String, dynamic> toJson() => {
-    'playlistId': playlistId, 'songIndex': songIndex,
-    'usesQueue': usesQueue, if (songPath != null) 'songPath': songPath,
+    'playlistId': playlistId,
+    'songIndex': songIndex,
+    'usesQueue': usesQueue,
+    if (songPath != null) 'songPath': songPath,
     if (shuffleOrder != null) 'shuffleOrder': shuffleOrder,
   };
 
@@ -249,6 +260,7 @@ class PlaybackState {
     usesQueue: json['usesQueue'] == true,
     songPath: json['songPath'] as String?,
     shuffleOrder: json['shuffleOrder'] is List
-        ? (json['shuffleOrder'] as List).whereType<int>().toList() : null,
+        ? (json['shuffleOrder'] as List).whereType<int>().toList()
+        : null,
   );
 }

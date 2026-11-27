@@ -18,12 +18,18 @@ class PlaylistManager {
 
   Future<void> _queuePlaybackWrite(Future<void> Function() operation) {
     final result = _playbackWrites.then((_) => operation());
-    _playbackWrites = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _playbackWrites = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
     return result;
   }
 
   Future<void> savePlaybackSnapshot(PlaybackState state, List<String> queue) {
-    final contents = jsonEncode({...state.toJson(), 'queue': List<String>.from(queue)});
+    final contents = jsonEncode({
+      ...state.toJson(),
+      'queue': List<String>.from(queue),
+    });
     return _queuePlaybackWrite(() async {
       final file = await _getPlaybackStateFile();
       final temporary = File('${file.path}.tmp');
@@ -31,6 +37,7 @@ class PlaylistManager {
       await temporary.rename(file.path);
     });
   }
+
   static const String _playlistMetadataFileName = 'playlists_metadata.json';
   static const String _playlistRecoveryMarkerFileName =
       'playlists_recovery_required';
@@ -185,9 +192,9 @@ class PlaylistManager {
   Future<List<Playlist>> loadPlaylists() async {
     try {
       final metadataFile = await _getMetadataFile();
-      if (await File(p.join(
-        metadataFile.parent.path, _playlistRecoveryMarkerFileName,
-      )).exists()) {
+      if (await File(
+        p.join(metadataFile.parent.path, _playlistRecoveryMarkerFileName),
+      ).exists()) {
         _preserveOrphanSongFiles = true;
       }
       final loadedPlaylists = await _readWithBackup(
@@ -199,11 +206,13 @@ class PlaylistManager {
         final songsDir = Directory(
           p.join(metadataFile.parent.path, _songsSubdirectory),
         );
-        final hasSavedSongs = await songsDir.exists() &&
+        final hasSavedSongs =
+            await songsDir.exists() &&
             await songsDir.list().any(
               (entity) => entity is File && entity.path.endsWith('.json'),
             );
-        final hasMetadata = await metadataFile.exists() ||
+        final hasMetadata =
+            await metadataFile.exists() ||
             await File('${metadataFile.path}.bak').exists();
         if (hasMetadata || hasSavedSongs) {
           // Keep damaged files and orphaned song lists available for recovery.
@@ -307,7 +316,9 @@ class PlaylistManager {
 
   Future<void> savePlaylists(List<Playlist> playlists) {
     // Capture before the first await; callers keep mutating these same objects.
-    final metadata = jsonEncode(playlists.map((item) => item.toJson()).toList());
+    final metadata = jsonEncode(
+      playlists.map((item) => item.toJson()).toList(),
+    );
     final songs = {
       for (final playlist in playlists)
         playlist.id: jsonEncode(List<String>.from(playlist.songFilePaths)),
@@ -315,9 +326,9 @@ class PlaylistManager {
     final result = _playlistWrites.then<void>((_) async {
       try {
         final metadataFile = await _getMetadataFile();
-        final recoveryMarker = File(p.join(
-          metadataFile.parent.path, _playlistRecoveryMarkerFileName,
-        ));
+        final recoveryMarker = File(
+          p.join(metadataFile.parent.path, _playlistRecoveryMarkerFileName),
+        );
         if (await recoveryMarker.exists()) _preserveOrphanSongFiles = true;
         final previous = await _readWithBackup(
           metadataFile,
@@ -332,11 +343,16 @@ class PlaylistManager {
         if (_preserveOrphanSongFiles && !await recoveryMarker.exists()) {
           // Persist protection before publishing replacement metadata. A later
           // process must not mistake the fallback list for a complete library.
-          await _replaceFile(recoveryMarker, 'Retain song files for recovery.\n');
+          await _replaceFile(
+            recoveryMarker,
+            'Retain song files for recovery.\n',
+          );
         }
         for (final entry in songs.entries) {
           await _writeWithBackup(
-            await _getSongFile(entry.key), entry.value, _decodeSongPaths,
+            await _getSongFile(entry.key),
+            entry.value,
+            _decodeSongPaths,
           );
         }
         // Publish metadata only after every referenced song file is complete.
@@ -364,7 +380,8 @@ class PlaylistManager {
       }
     });
     _playlistWrites = result.then<void>(
-      (_) {}, onError: (Object _, StackTrace __) {},
+      (_) {},
+      onError: (Object _, StackTrace __) {},
     );
     return result;
   }

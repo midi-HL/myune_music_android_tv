@@ -124,7 +124,8 @@ class TvSettings extends ChangeNotifier {
   }
 
   void noteInput({required TvInputSource source, required String deviceName}) {
-    final changed = source != _lastInputSource ||
+    final changed =
+        source != _lastInputSource ||
         (deviceName.isNotEmpty && deviceName != _lastDeviceName);
     _lastInputSource = source;
     if (deviceName.isNotEmpty) _lastDeviceName = deviceName;
@@ -198,11 +199,7 @@ class TvSettings extends ChangeNotifier {
     } else {
       _learnedKeys = <TvLearnedKey>[
         ..._learnedKeys,
-        TvLearnedKey(
-          keyCode: keyCode,
-          deviceName: deviceName,
-          source: source,
-        ),
+        TvLearnedKey(keyCode: keyCode, deviceName: deviceName, source: source),
       ];
     }
     notifyListeners();

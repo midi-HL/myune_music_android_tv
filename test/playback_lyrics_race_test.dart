@@ -15,29 +15,46 @@ void main() {
   late Directory directory;
   late SettingsProvider settings;
   setUp(() async {
-    SharedPreferences.setMockInitialValues({'lyricSourceOrder': ['lrc']});
+    SharedPreferences.setMockInitialValues({
+      'lyricSourceOrder': ['lrc'],
+    });
     settings = SettingsProvider();
     await settings.initializationFuture;
     directory = await Directory.systemTemp.createTemp('starnote_lyric_race');
     for (final name in ['A', 'B']) {
-      await File(p.join(directory.path, '$name.lrc')).writeAsString('[00:00.00]$name');
+      await File(
+        p.join(directory.path, '$name.lrc'),
+      ).writeAsString('[00:00.00]$name');
     }
   });
-  tearDown(() async { await directory.delete(recursive: true); });
-  Song song(String name) => Song(title: name, artist: 'artist', filePath: p.join(directory.path, '$name.mp3'));
-  Uint8List bytes(String text) => Uint8List.fromList(utf8.encode('[00:00.00]$text'));
+  tearDown(() async {
+    await directory.delete(recursive: true);
+  });
+  Song song(String name) => Song(
+    title: name,
+    artist: 'artist',
+    filePath: p.join(directory.path, '$name.mp3'),
+  );
+  Uint8List bytes(String text) =>
+      Uint8List.fromList(utf8.encode('[00:00.00]$text'));
 
   test('an old external-lyric read cannot overwrite the next song', () async {
     Song current = song('A');
     final readStarted = Completer<void>();
     final delayed = Completer<Uint8List>();
-    final handler = LyricsHandler(settingsProvider: settings,
-      notificationService: NotificationService(), notifyListeners: () {},
+    final handler = LyricsHandler(
+      settingsProvider: settings,
+      notificationService: NotificationService(),
+      notifyListeners: () {},
       getCurrentSong: () => current,
       readExternalBytes: (file) {
-        if (p.basename(file.path) == 'A.lrc') { readStarted.complete(); return delayed.future; }
+        if (p.basename(file.path) == 'A.lrc') {
+          readStarted.complete();
+          return delayed.future;
+        }
         return file.readAsBytes();
-      });
+      },
+    );
     final first = handler.loadLyricsForSong(current.filePath);
     await readStarted.future;
     current = song('B');
@@ -52,12 +69,19 @@ void main() {
     final readStarted = Completer<void>();
     final delayed = Completer<Uint8List>();
     var reads = 0;
-    final handler = LyricsHandler(settingsProvider: settings,
-      notificationService: NotificationService(), notifyListeners: () {},
-      getCurrentSong: () => current, readExternalBytes: (_) {
-        if (reads++ == 0) { readStarted.complete(); return delayed.future; }
+    final handler = LyricsHandler(
+      settingsProvider: settings,
+      notificationService: NotificationService(),
+      notifyListeners: () {},
+      getCurrentSong: () => current,
+      readExternalBytes: (_) {
+        if (reads++ == 0) {
+          readStarted.complete();
+          return delayed.future;
+        }
         return Future.value(bytes('new request'));
-      });
+      },
+    );
     final first = handler.loadLyricsForSong(current.filePath);
     await readStarted.future;
     await handler.loadLyricsForSong(current.filePath);
@@ -71,9 +95,18 @@ void main() {
     final started = Completer<void>();
     final delayed = Completer<Uint8List>();
     var notifications = 0;
-    final handler = LyricsHandler(settingsProvider: settings,
-      notificationService: NotificationService(), notifyListeners: () { notifications++; },
-      getCurrentSong: () => current, readExternalBytes: (_) { started.complete(); return delayed.future; });
+    final handler = LyricsHandler(
+      settingsProvider: settings,
+      notificationService: NotificationService(),
+      notifyListeners: () {
+        notifications++;
+      },
+      getCurrentSong: () => current,
+      readExternalBytes: (_) {
+        started.complete();
+        return delayed.future;
+      },
+    );
     final reading = handler.loadLyricsForSong(current.filePath);
     await started.future;
     handler.dispose();

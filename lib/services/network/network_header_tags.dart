@@ -89,10 +89,10 @@ class NetworkHeaderTagParser {
 
       if (type == 0 && body.length >= 18) {
         // STREAMINFO：20 bit 采样率 + 36 bit 总采样数，可算出精确时长。
-        final int sr =
-            (body[10] << 12) | (body[11] << 4) | (body[12] >> 4);
+        final int sr = (body[10] << 12) | (body[11] << 4) | (body[12] >> 4);
         sampleRate = sr;
-        final totalSamples = ((body[13] & 0x0F) << 32) |
+        final totalSamples =
+            ((body[13] & 0x0F) << 32) |
             (body[14] << 24) |
             (body[15] << 16) |
             (body[16] << 8) |
@@ -214,8 +214,8 @@ class NetworkHeaderTagParser {
       final size = shortId
           ? _u24be(bytes, pos + idLen)
           : (major == 4
-              ? _syncSafe(bytes, pos + idLen)
-              : _u32be(bytes, pos + idLen));
+                ? _syncSafe(bytes, pos + idLen)
+                : _u32be(bytes, pos + idLen));
       final bodyStart = pos + idLen + sizeLen + (shortId ? 0 : 2);
       final bodyEnd = bodyStart + size;
       if (size <= 0 || bodyEnd > tagEnd || bodyStart >= tagEnd) break;
@@ -295,10 +295,7 @@ class NetworkHeaderTagParser {
     if (descEnd < 0) return null;
     p = descEnd + (encoding == 1 || encoding == 2 ? 2 : 1);
     if (p >= body.length) return null;
-    return _Id3Picture(
-      Uint8List.sublistView(body, p, body.length),
-      mime,
-    );
+    return _Id3Picture(Uint8List.sublistView(body, p, body.length), mime);
   }
 
   static int _findZero(Uint8List bytes, int start, int step) {

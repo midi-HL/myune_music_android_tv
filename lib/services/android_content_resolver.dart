@@ -11,7 +11,9 @@ import 'package:path_provider/path_provider.dart';
 /// 选择、持久化权限、递归枚举，以及为只接受文件路径的 Rust 元数据解析器
 /// 生成私有缓存副本。
 class AndroidContentResolver {
-  static const MethodChannel _channel = MethodChannel('myune_music_android/saf');
+  static const MethodChannel _channel = MethodChannel(
+    'myune_music_android/saf',
+  );
   static final Map<String, String> _displayNames = {};
 
   static bool isContentUri(String value) => value.startsWith('content://');
@@ -46,7 +48,10 @@ class AndroidContentResolver {
     return entries;
   }
 
-  static Future<Uint8List?> readBytes(String uri, {int maxBytes = 24 << 20}) async {
+  static Future<Uint8List?> readBytes(
+    String uri, {
+    int maxBytes = 24 << 20,
+  }) async {
     if (!isContentUri(uri)) return null;
     final bytes = await _channel.invokeMethod<Uint8List>('readBytes', {
       'uri': uri,
@@ -104,9 +109,9 @@ class AndroidContentResolver {
     final name = metadata?['displayName'] ?? _displayNames[uri];
     if (name != null && name.isNotEmpty) return name;
     final documentId = Uri.tryParse(uri)?.pathSegments.lastOrNull ?? uri;
-    final nameFromPath = documentId.split('/').lastWhere(
-      (part) => part.isNotEmpty, orElse: () => documentId,
-    );
+    final nameFromPath = documentId
+        .split('/')
+        .lastWhere((part) => part.isNotEmpty, orElse: () => documentId);
     return nameFromPath;
   }
 
@@ -114,7 +119,9 @@ class AndroidContentResolver {
     final cached = _displayNames[uri];
     if (cached != null) return cached;
     try {
-      final name = await _channel.invokeMethod<String>('getDisplayName', {'uri': uri});
+      final name = await _channel.invokeMethod<String>('getDisplayName', {
+        'uri': uri,
+      });
       if (name != null && name.isNotEmpty) {
         _displayNames[uri] = name;
         return name;

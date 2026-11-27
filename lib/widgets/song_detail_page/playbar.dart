@@ -46,9 +46,16 @@ class Playbar extends StatefulWidget {
 
   static double minimumControlsWidth(double scale) {
     // IconButton reserves a 48dp target, and larger icons need their padding.
-    return const [28, 36, 28, 24, 24, 24, 23, 23].fold(
-      0.0, (total, size) => total + math.max(48.0, size * scale + 16.0),
-    );
+    return const [
+      28,
+      36,
+      28,
+      24,
+      24,
+      24,
+      23,
+      23,
+    ].fold(0.0, (total, size) => total + math.max(48.0, size * scale + 16.0));
   }
 
   @override
@@ -209,111 +216,112 @@ class _PlaybarState extends State<Playbar> {
             ),
             SizedBox(height: 4 * scale),
             // 播放控制按钮
-            LayoutBuilder(builder: (context, constraints) {
-              final controls = Row(
-                mainAxisAlignment:
-                  MainAxisAlignment.spaceBetween, // 使左右两边的内容分别对齐到两端
-              children: [
-                // 左侧
-                Row(
-                  mainAxisSize: MainAxisSize.min, // 确保这个Row只占用必要的空间
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final controls = Row(
+                  mainAxisAlignment:
+                      MainAxisAlignment.spaceBetween, // 使左右两边的内容分别对齐到两端
                   children: [
-                    // 上一首
-                    IconButton(
-                      icon: Icon(
-                        Icons.skip_previous,
-                        color: onBarColor,
-                        size: 28 * scale,
-                      ),
-                      onPressed: () => playlistNotifier.playPrevious(),
-                    ),
-                    // 播放/暂停按钮
-                    StreamBuilder<bool>(
-                      stream: player.stream.playing,
-                      initialData: playlistNotifier.isPlaying,
-                      builder: (context, snapshot) {
-                        final isPlaying = snapshot.data ?? false;
-                        return PlayPauseButton(
-                          isPlaying: isPlaying,
-                          color: accentColor,
-                          size: 36.0 * scale,
-                          onPressed: isPlaying
-                              ? playlistNotifier.pause
-                              : playlistNotifier.play,
-                        );
-                      },
-                    ),
-                    // 下一首
-                    IconButton(
-                      icon: Icon(
-                        Icons.skip_next,
-                        color: onBarColor,
-                        size: 28 * scale,
-                      ),
-                      onPressed: () => playlistNotifier.playNext(),
-                    ),
-                  ],
-                ),
-                // 右侧
-                Row(
-                  mainAxisSize: MainAxisSize.min, // 确保这个Row只占用必要的空间
-                  children: [
-                    // 随机播放按钮 (现在放在右侧功能键组)
-                    Consumer<PlaylistContentNotifier>(
-                      builder: (context, notifier, _) {
-                        return PlayModeButton(
-                          playMode: notifier.playMode,
-                          color: onBarColor.withValues(alpha: 0.7),
-                          activeColor: accentColor,
-                          size: 24.0 * scale,
-                          onPressed: () {
-                            notifier.togglePlayMode();
+                    // 左侧
+                    Row(
+                      mainAxisSize: MainAxisSize.min, // 确保这个Row只占用必要的空间
+                      children: [
+                        // 上一首
+                        IconButton(
+                          icon: Icon(
+                            Icons.skip_previous,
+                            color: onBarColor,
+                            size: 28 * scale,
+                          ),
+                          onPressed: () => playlistNotifier.playPrevious(),
+                        ),
+                        // 播放/暂停按钮
+                        StreamBuilder<bool>(
+                          stream: player.stream.playing,
+                          initialData: playlistNotifier.isPlaying,
+                          builder: (context, snapshot) {
+                            final isPlaying = snapshot.data ?? false;
+                            return PlayPauseButton(
+                              isPlaying: isPlaying,
+                              color: accentColor,
+                              size: 36.0 * scale,
+                              onPressed: isPlaying
+                                  ? playlistNotifier.pause
+                                  : playlistNotifier.play,
+                            );
                           },
-                        );
-                      },
+                        ),
+                        // 下一首
+                        IconButton(
+                          icon: Icon(
+                            Icons.skip_next,
+                            color: onBarColor,
+                            size: 28 * scale,
+                          ),
+                          onPressed: () => playlistNotifier.playNext(),
+                        ),
+                      ],
                     ),
-                    // 音量控制
-                    VolumeControl(
-                      player: player,
-                      iconColor: onBarColor,
-                      size: 24.0 * scale,
-                    ),
-                    // // 声道平衡、倍速控制
-                    BalanceRateControl(
-                      player: player,
-                      iconColor: onBarColor,
-                      size: 24.0 * scale,
-                    ),
-                    // 播放列表
-                    IconButton(
-                      icon: const Icon(Icons.lyrics_outlined),
-                      iconSize: 23 * scale,
-                      tooltip: '播放列表',
-                      onPressed: () {
-                        // 打开右侧抽屉
-                        TvOverlayRegistry.instance.closeAll();
-                        Scaffold.of(context).openEndDrawer();
-                        TvFocusController.instance
-                            .scheduleFocusInDrawer();
-                      },
-                    ),
-                    // 歌词显示设置（原窗口标题栏入口在 Android 上被移除）
-                    buildLyricsSettingsButton(
-                      context,
-                      color: onBarColor.withValues(alpha: 0.7),
-                      size: 23 * scale,
+                    // 右侧
+                    Row(
+                      mainAxisSize: MainAxisSize.min, // 确保这个Row只占用必要的空间
+                      children: [
+                        // 随机播放按钮 (现在放在右侧功能键组)
+                        Consumer<PlaylistContentNotifier>(
+                          builder: (context, notifier, _) {
+                            return PlayModeButton(
+                              playMode: notifier.playMode,
+                              color: onBarColor.withValues(alpha: 0.7),
+                              activeColor: accentColor,
+                              size: 24.0 * scale,
+                              onPressed: () {
+                                notifier.togglePlayMode();
+                              },
+                            );
+                          },
+                        ),
+                        // 音量控制
+                        VolumeControl(
+                          player: player,
+                          iconColor: onBarColor,
+                          size: 24.0 * scale,
+                        ),
+                        // // 声道平衡、倍速控制
+                        BalanceRateControl(
+                          player: player,
+                          iconColor: onBarColor,
+                          size: 24.0 * scale,
+                        ),
+                        // 播放列表
+                        IconButton(
+                          icon: const Icon(Icons.lyrics_outlined),
+                          iconSize: 23 * scale,
+                          tooltip: '播放列表',
+                          onPressed: () {
+                            // 打开右侧抽屉
+                            TvOverlayRegistry.instance.closeAll();
+                            Scaffold.of(context).openEndDrawer();
+                            TvFocusController.instance.scheduleFocusInDrawer();
+                          },
+                        ),
+                        // 歌词显示设置（原窗口标题栏入口在 Android 上被移除）
+                        buildLyricsSettingsButton(
+                          context,
+                          color: onBarColor.withValues(alpha: 0.7),
+                          size: 23 * scale,
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
-              );
-              final minWidth = Playbar.minimumControlsWidth(scale);
-              if (constraints.maxWidth >= minWidth) return controls;
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(width: minWidth, child: controls),
-              );
-            }),
+                );
+                final minWidth = Playbar.minimumControlsWidth(scale);
+                if (constraints.maxWidth >= minWidth) return controls;
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: minWidth, child: controls),
+                );
+              },
+            ),
           ],
         );
       },

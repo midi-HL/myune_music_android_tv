@@ -42,6 +42,10 @@ class ThemeProvider with ChangeNotifier {
 
   static const String _fontFamilyKey = 'user_font_family';
   String _currentFontFamily = 'Misans'; // 默认字体
+  int _manualColorRevision = 0;
+
+  /// Manual choices invalidate artwork extractions that are already running.
+  int get manualColorRevision => _manualColorRevision;
 
   ThemeProvider() {
     initialize();
@@ -78,6 +82,7 @@ class ThemeProvider with ChangeNotifier {
   ).makeMouseClickable();
 
   Future<void> setSeedColor(Color newColor, {bool isManual = false}) async {
+    if (isManual) _manualColorRevision++;
     if (_currentSeedColor != newColor) {
       _currentSeedColor = newColor;
       notifyListeners();
@@ -116,6 +121,7 @@ class ThemeProvider with ChangeNotifier {
   }
 
   Future<void> restoreLastManualColor() async {
+    _manualColorRevision++;
     final color = _lastManualSeedColor;
     if (_currentSeedColor != color) {
       _currentSeedColor = color;

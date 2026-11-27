@@ -253,7 +253,8 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with TrayListener, WidgetsBindingObserver {
+class _MyAppState extends State<MyApp>
+    with TrayListener, WidgetsBindingObserver {
   late PlaylistContentNotifier _playlistNotifier;
   SettingsProvider? _settingsProvider;
   StreamSubscription<Duration>? _taskbarPositionSubscription;
@@ -570,9 +571,7 @@ class _MyAppState extends State<MyApp> with TrayListener, WidgetsBindingObserver
           debugShowCheckedModeBanner: false,
           title: '星音 StarNote',
           navigatorKey: tvRootNavigatorKey,
-          navigatorObservers: <NavigatorObserver>[
-            TvFocusNavigatorObserver(),
-          ],
+          navigatorObservers: <NavigatorObserver>[TvFocusNavigatorObserver()],
           // 焦点高亮完全沿用 Material / Android 原生样式，不再叠加 TV 专属主题。
           theme: themeProvider.lightThemeData,
           darkTheme: themeProvider.darkThemeData,

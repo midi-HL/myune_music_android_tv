@@ -187,8 +187,9 @@ class LocalStreamProxy {
       throw StateError('本机流代理尚未启动，请重启应用');
     }
     final normalized = normalizeTarget(target);
-    final payload = base64UrlEncode(utf8.encode(jsonEncode(normalized)))
-        .replaceAll('=', '');
+    final payload = base64UrlEncode(
+      utf8.encode(jsonEncode(normalized)),
+    ).replaceAll('=', '');
     return 'http://127.0.0.1:$port/$token/$payload';
   }
 
@@ -198,9 +199,7 @@ class LocalStreamProxy {
   static Map<String, dynamic>? decodeToken(String rawToken) {
     Map<String, dynamic>? decoded;
     try {
-      final text = utf8.decode(
-        base64Url.decode(base64Url.normalize(rawToken)),
-      );
+      final text = utf8.decode(base64Url.decode(base64Url.normalize(rawToken)));
       final parsed = jsonDecode(text);
       if (parsed is Map<String, dynamic>) decoded = parsed;
     } catch (_) {
@@ -307,7 +306,14 @@ class LocalStreamProxy {
     // 4) audio / video 类型别名统一成枚举名
     final mode = (t['m'] ?? '').toString().toLowerCase().trim();
     const videoAliases = <String>{
-      'video', 'v', '1', 'durl', 'flv', 'mp4', 'progressive', 'true',
+      'video',
+      'v',
+      '1',
+      'durl',
+      'flv',
+      'mp4',
+      'progressive',
+      'true',
     };
     t['m'] = videoAliases.contains(mode) ? 'video' : 'audio';
 
@@ -328,8 +334,7 @@ class LocalStreamProxy {
   RemoteStreamOpener _resolve(Map<String, dynamic> target) {
     final kind = target['k']?.toString();
     if (kind == 'nas') {
-      return (int? start, int? end) =>
-          _openNas(target, start: start, end: end);
+      return (int? start, int? end) => _openNas(target, start: start, end: end);
     }
     if (kind == 'bili') {
       return (int? start, int? end) =>
@@ -413,9 +418,9 @@ class LocalStreamProxy {
       final range = formatRangeHeader(start, end);
       if (range.isNotEmpty) request.headers['Range'] = range;
       // CDNs / 自建反代首包也可能偏慢，统一放宽到 45 秒（< mpv 60 秒）。
-      final response = await client.send(request).timeout(
-            const Duration(seconds: 45),
-          );
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 45));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         await response.stream.drain<void>();
         throw Exception('B 站 CDN 返回 HTTP ${response.statusCode}');
@@ -432,10 +437,11 @@ class LocalStreamProxy {
         totalLength: info.totalLength,
         servedStart: info.servedStart,
         servedEnd: info.servedEnd,
-        contentType: response.headers['content-type'] ??
-            guessContentType(mode == BiliStreamMode.video
-                ? 'stream.mp4'
-                : 'stream.m4a'),
+        contentType:
+            response.headers['content-type'] ??
+            guessContentType(
+              mode == BiliStreamMode.video ? 'stream.mp4' : 'stream.m4a',
+            ),
         close: () async {
           client.close();
         },
@@ -513,8 +519,8 @@ class LocalStreamProxy {
           effectiveStart != null &&
           effectiveStart > 0 &&
           result.servedStart == 0) {
-        int? servedEnd = effectiveEnd ??
-            (total != null && total > 0 ? total - 1 : null);
+        int? servedEnd =
+            effectiveEnd ?? (total != null && total > 0 ? total - 1 : null);
         if (total != null && servedEnd != null && servedEnd > total - 1) {
           servedEnd = total - 1;
         }
@@ -538,8 +544,9 @@ class LocalStreamProxy {
       }
       final isPartial =
           !sequentialFallback && rangeHeader != null && total != null;
-      response.statusCode =
-          isPartial ? HttpStatus.partialContent : HttpStatus.ok;
+      response.statusCode = isPartial
+          ? HttpStatus.partialContent
+          : HttpStatus.ok;
       response.headers.set(
         'Accept-Ranges',
         (isPartial || (total != null && !sequentialFallback))

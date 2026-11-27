@@ -291,15 +291,16 @@ class _MainViewState extends State<MainView> {
               reverseTransitionDuration: instant
                   ? Duration.zero
                   : const Duration(milliseconds: 150),
-              transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                if (instant) return child;
-                final curved = CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeInOut,
-                  reverseCurve: Curves.easeInOut,
-                );
-                return FadeTransition(opacity: curved, child: child);
-              },
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                    if (instant) return child;
+                    final curved = CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeInOut,
+                      reverseCurve: Curves.easeInOut,
+                    );
+                    return FadeTransition(opacity: curved, child: child);
+                  },
             );
           },
         ),
@@ -351,8 +352,13 @@ class _MainViewState extends State<MainView> {
 /// One keyboard focus node and one labelled accessibility button per entry.
 class AndroidRailButton extends StatelessWidget {
   const AndroidRailButton({
-    required this.entry, required this.selected, required this.showLabel,
-    required this.onSelect, this.autofocus = false, this.focusNode, super.key,
+    required this.entry,
+    required this.selected,
+    required this.showLabel,
+    required this.onSelect,
+    this.autofocus = false,
+    this.focusNode,
+    super.key,
   });
 
   final PageEntry entry;
@@ -375,13 +381,20 @@ class AndroidRailButton extends StatelessWidget {
         debugLabel: 'tv-rail-${entry.routeName}',
         onActivate: onSelect,
         builder: (context, focused) => Semantics(
-          container: true, button: true, label: entry.label,
-          selected: selected, focusable: true, focused: focused, onTap: onSelect,
+          container: true,
+          button: true,
+          label: entry.label,
+          selected: selected,
+          focusable: true,
+          focused: focused,
+          onTap: onSelect,
           excludeSemantics: true,
           child: Tooltip(
             message: entry.label,
             child: _TvRailItem(
-              entry: entry, selected: selected, focused: focused,
+              entry: entry,
+              selected: selected,
+              focused: focused,
               showLabel: showLabel,
             ),
           ),
@@ -427,17 +440,24 @@ class _TvRailItem extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: showLabel ? MainAxisAlignment.start : MainAxisAlignment.center,
+        mainAxisAlignment: showLabel
+            ? MainAxisAlignment.start
+            : MainAxisAlignment.center,
         children: <Widget>[
-          Icon(selected ? entry.selectedIcon : entry.icon, size: 21, color: color),
-          if (showLabel) const SizedBox(width: 8),
-          if (showLabel) Flexible(
-            child: Text(
-              entry.label,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: color),
-            ),
+          Icon(
+            selected ? entry.selectedIcon : entry.icon,
+            size: 21,
+            color: color,
           ),
+          if (showLabel) const SizedBox(width: 8),
+          if (showLabel)
+            Flexible(
+              child: Text(
+                entry.label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: color),
+              ),
+            ),
         ],
       ),
     );

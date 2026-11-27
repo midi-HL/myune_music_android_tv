@@ -147,7 +147,10 @@ class _GeneralTabState extends State<GeneralTab> {
               children: [
                 Row(
                   children: [
-                    Text('界面缩放', style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                      '界面缩放',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     const SizedBox(width: 8),
                     Text(
                       '${(settings.androidUiScale * 100).round()}%',

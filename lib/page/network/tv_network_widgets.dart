@@ -69,8 +69,9 @@ class TvActionButton extends StatelessWidget {
               } else if (selected) {
                 background = scheme.primary.withValues(alpha: 0.16);
               } else {
-                background = scheme.surfaceContainerHighest
-                    .withValues(alpha: 0.55);
+                background = scheme.surfaceContainerHighest.withValues(
+                  alpha: 0.55,
+                );
               }
               return AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
@@ -97,10 +98,17 @@ class TvActionButton extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (icon != null) ...[
-                            Icon(icon, size: 19, color: scheme.onSurfaceVariant),
+                            Icon(
+                              icon,
+                              size: 19,
+                              color: scheme.onSurfaceVariant,
+                            ),
                             const SizedBox(width: 10),
                           ],
-                          Flexible(fit: FlexFit.loose, child: _labelText(scheme)),
+                          Flexible(
+                            fit: FlexFit.loose,
+                            child: _labelText(scheme),
+                          ),
                         ],
                       ),
                     ),
@@ -426,10 +434,12 @@ class _TvSourceEditorDialogState extends State<_TvSourceEditorDialog> {
   void _save() {
     final existing = widget.existing;
     if (existing?.isGoogleDrive == true) {
-      Navigator.of(context).pop(existing!.copyWith(
-        name: _name.trim().isEmpty ? '我的 Google Drive' : _name.trim(),
-        rootFolderId: _root.trim(),
-      ));
+      Navigator.of(context).pop(
+        existing!.copyWith(
+          name: _name.trim().isEmpty ? '我的 Google Drive' : _name.trim(),
+          rootFolderId: _root.trim(),
+        ),
+      );
       return;
     }
     final host = _host.trim();
@@ -469,23 +479,39 @@ class _TvSourceEditorDialogState extends State<_TvSourceEditorDialog> {
         content: SizedBox(
           width: 480,
           child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TvActionButton(
-              label: '名称', value: _name, autofocus: true,
-              onPressed: () => _edit(title: '名称', current: _name,
-                  onSaved: (value) => _name = value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TvActionButton(
+                  label: '名称',
+                  value: _name,
+                  autofocus: true,
+                  onPressed: () => _edit(
+                    title: '名称',
+                    current: _name,
+                    onSaved: (value) => _name = value,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TvActionButton(
+                  label: '根文件夹 ID',
+                  value: _root.isEmpty ? '我的云端硬盘' : _root,
+                  onPressed: () => _edit(
+                    title: '根文件夹 ID',
+                    current: _root,
+                    hint: '留空 = 我的云端硬盘',
+                    onSaved: (value) => _root = value,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
-            TvActionButton(
-              label: '根文件夹 ID', value: _root.isEmpty ? '我的云端硬盘' : _root,
-              onPressed: () => _edit(title: '根文件夹 ID', current: _root,
-                  hint: '留空 = 我的云端硬盘', onSaved: (value) => _root = value),
-            ),
-            ]),
           ),
         ),
         actions: [
-          TvActionButton(label: '取消', onPressed: () => Navigator.of(context).pop()),
+          TvActionButton(
+            label: '取消',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
           TvActionButton(label: '保存', onPressed: _save),
         ],
       );
@@ -731,7 +757,8 @@ class _TvQrLoginDialogState extends State<_TvQrLoginDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final canRefresh =
-        !_busy && (_state == BiliQrState.expired || _state == BiliQrState.error);
+        !_busy &&
+        (_state == BiliQrState.expired || _state == BiliQrState.error);
     return AlertDialog(
       title: const Text('哔哩哔哩扫码登录', style: TextStyle(fontSize: 16)),
       content: SizedBox(
@@ -781,8 +808,7 @@ class _TvQrLoginDialogState extends State<_TvQrLoginDialog> {
       actions: <Widget>[
         if (canRefresh)
           TvActionButton(label: '刷新二维码', autofocus: true, onPressed: _start),
-        if (_loggedIn)
-          TvActionButton(label: '退出登录', onPressed: _logout),
+        if (_loggedIn) TvActionButton(label: '退出登录', onPressed: _logout),
         TvActionButton(
           label: '关闭',
           // 已登录 / 正常等待时也要有一个初始焦点，保证遥控器 OK 始终能落到
@@ -974,8 +1000,11 @@ class _RemoteArtworkState extends State<RemoteArtwork> {
       return;
     }
     final bytes = await RemoteMediaRegistry.artworkFor(url);
-    if (mounted && request == _request && widget.mediaUrl == url &&
-        bytes != null && bytes.isNotEmpty) {
+    if (mounted &&
+        request == _request &&
+        widget.mediaUrl == url &&
+        bytes != null &&
+        bytes.isNotEmpty) {
       setState(() => _bytes = bytes);
     }
   }

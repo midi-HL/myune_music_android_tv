@@ -143,10 +143,7 @@ class RemoteMediaRegistry {
     if (imageUrl == null || imageUrl.isEmpty) return null;
     try {
       final response = await http
-          .get(
-            Uri.parse(imageUrl),
-            headers: BiliClient.instance.imageHeaders,
-          )
+          .get(Uri.parse(imageUrl), headers: BiliClient.instance.imageHeaders)
           .timeout(const Duration(seconds: 12));
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final bytes = response.bodyBytes;

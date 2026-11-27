@@ -28,17 +28,20 @@ class TvAppInfo {
   /// 上游桌面版仓库（本改版基于它，功能基本一致）。
   static const String upstreamOwner = 'xiaobaimc';
   static const String upstreamRepo = 'myune_music';
-  static const String upstreamUrl = 'https://github.com/$upstreamOwner/$upstreamRepo';
+  static const String upstreamUrl =
+      'https://github.com/$upstreamOwner/$upstreamRepo';
 
   /// 本改版的开发者 / 维护者。
   static const String developer = '辰星 | Edwin 3J | HLmidi';
   static const String developerGithub = 'midi-HL';
-  static const String developerGithubUrl = 'https://github.com/$developerGithub';
+  static const String developerGithubUrl =
+      'https://github.com/$developerGithub';
   static const String developerContact = 'https://t.me/Edwin_hlcx';
 
   /// 开源协议（与上游一致）。
   static const String license = 'Apache License 2.0';
-  static const String licenseUrl = 'https://www.apache.org/licenses/LICENSE-2.0';
+  static const String licenseUrl =
+      'https://www.apache.org/licenses/LICENSE-2.0';
 
   /// 上游原作者的版权年份，用于 applicationLegalese。
   static const String copyrightYear = '2025';

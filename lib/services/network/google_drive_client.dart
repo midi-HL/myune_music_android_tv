@@ -59,9 +59,7 @@ class GoogleDriveClient {
         throw StateError('Google Drive 授权已失效，请重新扫码配对');
       }
       if (response.statusCode != 200) {
-        throw StateError(
-          'Google Drive 目录读取失败（HTTP ${response.statusCode}）',
-        );
+        throw StateError('Google Drive 目录读取失败（HTTP ${response.statusCode}）');
       }
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map) throw StateError('Google Drive 返回格式异常');
@@ -95,11 +93,7 @@ class GoogleDriveClient {
   }
 
   /// 打开一个文件（支持 Range），交给本机流代理转发给播放器。
-  Future<RemoteStreamResult> open(
-    String fileId, {
-    int? start,
-    int? end,
-  }) async {
+  Future<RemoteStreamResult> open(String fileId, {int? start, int? end}) async {
     final headers = await GoogleDriveAuth.headers(source);
     final client = http.Client();
     try {
@@ -117,9 +111,7 @@ class GoogleDriveClient {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         await response.stream.drain<void>();
-        throw StateError(
-          'Google Drive 读取失败（HTTP ${response.statusCode}）',
-        );
+        throw StateError('Google Drive 读取失败（HTTP ${response.statusCode}）');
       }
       final info = describeHttpRange(
         contentRange: response.headers['content-range'],
@@ -144,7 +136,6 @@ class GoogleDriveClient {
   }
 
   /// Drive 查询串里单引号与反斜杠要转义，避免文件夹 id 含特殊字符时查询出错。
-  static String _escape(String value) => value
-      .replaceAll(r'\', r'\\')
-      .replaceAll("'", r"\'");
+  static String _escape(String value) =>
+      value.replaceAll(r'\', r'\\').replaceAll("'", r"\'");
 }

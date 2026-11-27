@@ -11,6 +11,22 @@ import '../tv/tv_focus_nav.dart';
 class LyricsSettingsDrawer extends StatelessWidget {
   const LyricsSettingsDrawer({super.key});
 
+  // IgnorePointer alone only disables touch/mouse input. Disabled settings must
+  // also leave the remote-control focus chain and expose their disabled state.
+  static Widget _enabledControl({
+    required bool enabled,
+    required Widget child,
+  }) => ExcludeFocus(
+    excluding: !enabled,
+    child: Semantics(
+      enabled: enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: Opacity(opacity: enabled ? 1.0 : 0.5, child: child),
+      ),
+    ),
+  );
+
   /// 播放页「歌词选择」：本次临时切换歌词来源，立即重新加载并生效。
   /// 不写任何持久化设置，设置页里的「歌词来源优先级」保持原样。
   static Future<void> _selectLyric(
@@ -51,6 +67,19 @@ class LyricsSettingsDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    void changeFontSize(double value) {
+      if (!settings.autoAdjustLyricLayout) settings.setFontSize(value);
+    }
+
+    void changeSpacing(double value) {
+      if (!settings.autoAdjustLyricLayout) {
+        settings.setLyricVerticalSpacing(value);
+      }
+    }
+
+    void changeBlurStrength(double value) {
+      if (settings.enableLyricBlur) settings.setLyricBlurStrength(value);
+    }
 
     return Drawer(
       // 10-foot UI：电视上把抽屉加宽，避免滑块与分段按钮挤在窄条里。
@@ -132,42 +161,34 @@ class LyricsSettingsDrawer extends StatelessWidget {
                   message: settings.autoAdjustLyricLayout
                       ? '已启用 "自动调节歌词字体与间距" '
                       : '',
-                  child: IgnorePointer(
-                    ignoring: settings.autoAdjustLyricLayout,
-                    child: Opacity(
-                      opacity: settings.autoAdjustLyricLayout ? 0.5 : 1.0,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TvAdjustableSlider(
+                  child: _enabledControl(
+                    enabled: !settings.autoAdjustLyricLayout,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TvAdjustableSlider(
+                          enabled: !settings.autoAdjustLyricLayout,
+                          value: settings.fontSize,
+                          min: 12.0,
+                          max: 32.0,
+                          divisions: 20,
+                          onChanged: changeFontSize,
+                          child: Slider(
                             value: settings.fontSize,
                             min: 12.0,
                             max: 32.0,
                             divisions: 20,
-                            onChanged: (value) {
-                              context.read<SettingsProvider>().setFontSize(
-                                value,
-                              );
-                            },
-                            child: Slider(
-                              value: settings.fontSize,
-                              min: 12.0,
-                              max: 32.0,
-                              divisions: 20,
-                              label: settings.fontSize.toStringAsFixed(1),
-                              onChanged: (value) {
-                                context.read<SettingsProvider>().setFontSize(
-                                  value,
-                                );
-                              },
-                            ),
+                            label: settings.fontSize.toStringAsFixed(1),
+                            onChanged: settings.autoAdjustLyricLayout
+                                ? null
+                                : changeFontSize,
                           ),
-                          Text(
-                            '当前大小: ${settings.fontSize.toStringAsFixed(1)}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
+                        ),
+                        Text(
+                          '当前大小: ${settings.fontSize.toStringAsFixed(1)}',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -221,43 +242,35 @@ class LyricsSettingsDrawer extends StatelessWidget {
                   message: settings.autoAdjustLyricLayout
                       ? '已启用 "自动调节歌词字体与间距" '
                       : '',
-                  child: IgnorePointer(
-                    ignoring: settings.autoAdjustLyricLayout,
-                    child: Opacity(
-                      opacity: settings.autoAdjustLyricLayout ? 0.5 : 1.0,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TvAdjustableSlider(
+                  child: _enabledControl(
+                    enabled: !settings.autoAdjustLyricLayout,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TvAdjustableSlider(
+                          enabled: !settings.autoAdjustLyricLayout,
+                          value: settings.lyricVerticalSpacing,
+                          min: 0.0,
+                          max: 20.0,
+                          divisions: 20,
+                          onChanged: changeSpacing,
+                          child: Slider(
                             value: settings.lyricVerticalSpacing,
                             min: 0.0,
                             max: 20.0,
                             divisions: 20,
-                            onChanged: (value) {
-                              context
-                                  .read<SettingsProvider>()
-                                  .setLyricVerticalSpacing(value);
-                            },
-                            child: Slider(
-                              value: settings.lyricVerticalSpacing,
-                              min: 0.0,
-                              max: 20.0,
-                              divisions: 20,
-                              label: settings.lyricVerticalSpacing
-                                  .toStringAsFixed(1),
-                              onChanged: (value) {
-                                context
-                                    .read<SettingsProvider>()
-                                    .setLyricVerticalSpacing(value);
-                              },
-                            ),
+                            label: settings.lyricVerticalSpacing
+                                .toStringAsFixed(1),
+                            onChanged: settings.autoAdjustLyricLayout
+                                ? null
+                                : changeSpacing,
                           ),
-                          Text(
-                            '当前间距: ${settings.lyricVerticalSpacing.toStringAsFixed(1)}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
+                        ),
+                        Text(
+                          '当前间距: ${settings.lyricVerticalSpacing.toStringAsFixed(1)}',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -267,32 +280,24 @@ class LyricsSettingsDrawer extends StatelessWidget {
                 Text('歌词模糊强度', style: Theme.of(context).textTheme.titleMedium),
                 Tooltip(
                   message: settings.enableLyricBlur ? '' : '需启用 "歌词模糊效果" ',
-                  child: IgnorePointer(
-                    ignoring: !settings.enableLyricBlur,
-                    child: Opacity(
-                      opacity: settings.enableLyricBlur ? 1.0 : 0.5,
-                      child: TvAdjustableSlider(
+                  child: _enabledControl(
+                    enabled: settings.enableLyricBlur,
+                    child: TvAdjustableSlider(
+                      enabled: settings.enableLyricBlur,
+                      value: settings.lyricBlurStrength,
+                      min: 1.0,
+                      max: 4.0,
+                      divisions: 12,
+                      onChanged: changeBlurStrength,
+                      child: Slider(
                         value: settings.lyricBlurStrength,
                         min: 1.0,
                         max: 4.0,
                         divisions: 12,
-                        onChanged: (value) {
-                          context
-                              .read<SettingsProvider>()
-                              .setLyricBlurStrength(value);
-                        },
-                        child: Slider(
-                          value: settings.lyricBlurStrength,
-                          min: 1.0,
-                          max: 4.0,
-                          divisions: 12,
-                          label: settings.lyricBlurStrength.toStringAsFixed(1),
-                          onChanged: (value) {
-                            context
-                                .read<SettingsProvider>()
-                                .setLyricBlurStrength(value);
-                          },
-                        ),
+                        label: settings.lyricBlurStrength.toStringAsFixed(1),
+                        onChanged: settings.enableLyricBlur
+                            ? changeBlurStrength
+                            : null,
                       ),
                     ),
                   ),
@@ -326,10 +331,7 @@ class LyricsSettingsDrawer extends StatelessWidget {
                 // 设置页里的「歌词来源优先级」6 项排序也完全不动。
                 // 选中即实时生效，不写任何持久化设置。
                 const Divider(),
-                Text(
-                  '歌词选择',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+                Text('歌词选择', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 6),
                 Text(
                   '选择后立即生效，不会改动设置页里的来源优先级',
@@ -342,33 +344,24 @@ class LyricsSettingsDrawer extends StatelessWidget {
                   label: '网络歌词',
                   value: '在线搜索',
                   icon: Icons.cloud_outlined,
-                  onPressed: () => _selectLyric(
-                    context,
-                    LyricSource.online,
-                    '网络歌词',
-                  ),
+                  onPressed: () =>
+                      _selectLyric(context, LyricSource.online, '网络歌词'),
                 ),
                 const SizedBox(height: 8),
                 TvActionButton(
                   label: '内嵌歌词',
                   value: '音频文件标签',
                   icon: Icons.audiotrack_outlined,
-                  onPressed: () => _selectLyric(
-                    context,
-                    LyricSource.embedded,
-                    '内嵌歌词',
-                  ),
+                  onPressed: () =>
+                      _selectLyric(context, LyricSource.embedded, '内嵌歌词'),
                 ),
                 const SizedBox(height: 8),
                 TvActionButton(
                   label: '外置文件',
                   value: '自动识别所有格式',
                   icon: Icons.insert_drive_file_outlined,
-                  onPressed: () => _selectLyric(
-                    context,
-                    LyricSource.externalLrc,
-                    '外置文件',
-                  ),
+                  onPressed: () =>
+                      _selectLyric(context, LyricSource.externalLrc, '外置文件'),
                 ),
                 const SizedBox(height: 8),
                 TvActionButton(

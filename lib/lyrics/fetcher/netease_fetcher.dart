@@ -102,11 +102,13 @@ class NeteaseFetcher {
           artist: artist,
           candidateTitles: [song['name']].whereType<String>(),
           candidateArtists: artists is List
-              ? artists.whereType<Map>().map((item) => item['name']).whereType<String>()
+              ? artists
+                    .whereType<Map>()
+                    .map((item) => item['name'])
+                    .whereType<String>()
               : const <String>[],
         );
-      }).toList()
-        ..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
+      }).toList()..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
       if (sortedSongs.isEmpty) return null;
       final first = sortedSongs.first;
 

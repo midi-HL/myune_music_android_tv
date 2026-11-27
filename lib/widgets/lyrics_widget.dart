@@ -1059,7 +1059,9 @@ class _LyricsWidgetState extends State<LyricsWidget>
     double fontSize =
         context.select<SettingsProvider, double>((s) => s.fontSize) / visual;
     double lyricVerticalSpacing =
-        context.select<SettingsProvider, double>((s) => s.lyricVerticalSpacing) /
+        context.select<SettingsProvider, double>(
+          (s) => s.lyricVerticalSpacing,
+        ) /
         visual;
     final int lyricFontWeightValue = context.select<SettingsProvider, int>(
       (s) => s.lyricFontWeight,

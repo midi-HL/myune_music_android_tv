@@ -146,7 +146,10 @@ class StatisticsData extends ChangeNotifier {
 
   // 分割艺术家字符串
   List<String> _splitArtists(String artistString, List<String>? separators) =>
-      splitArtistNames(artistString, separators ?? const [';', '；', ',', '，', '、']);
+      splitArtistNames(
+        artistString,
+        separators ?? const [';', '；', ',', '，', '、'],
+      );
 
   // 总歌曲数
   int get totalSongs => _songStats.length;

@@ -16,30 +16,35 @@ import 'remote_stream.dart';
 /// 支持匿名登录、USER/PASS、TYPE I、PASV、LIST、SIZE、REST、RETR，
 /// 其中 REST 用来响应本机代理的 Range 请求，实现网络流的拖动进度。
 class FtpClient {
-  FtpClient(this.source);
+  FtpClient(this.source, {this.listTimeout = const Duration(seconds: 45)});
 
   final RemoteSource source;
+
+  /// Total LIST budget, including login, PASV, body and completion response.
+  final Duration listTimeout;
 
   static final RegExp _unixRe = RegExp(
     r'^([d\-l])[rwxstST\-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+'
     r'([A-Za-z]{3}\s+\d{1,2}\s+(?:\d{2}:\d{2}|\d{4}))\s+(.+)$',
   );
-  static final RegExp _unixLooseRe = RegExp(
-    r'^([d\-l])[rwxstST\-]{9}\s+(.+)$',
-  );
+  static final RegExp _unixLooseRe = RegExp(r'^([d\-l])[rwxstST\-]{9}\s+(.+)$');
   static final RegExp _dosRe = RegExp(
     r'^\d{2,4}-\d{2}-\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:AM|PM)?\s+'
     r'(<DIR>|\d+)\s+(.+)$',
     caseSensitive: false,
   );
 
-  Future<_FtpSession> _connect() async {
-    final socket = await Socket.connect(
-      source.host.trim(),
-      source.port,
-      timeout: const Duration(seconds: 15),
-    );
+  Future<_FtpSession> _connect({_FtpListOperation? operation}) async {
+    final socket =
+        await (operation?.connect(source.host.trim(), source.port) ??
+            Socket.connect(
+              source.host.trim(),
+              source.port,
+              timeout: const Duration(seconds: 15),
+            ));
     final control = _FtpControl(socket);
+    final session = _FtpSession(socket, control);
+    if (operation != null) operation.session = session;
     try {
       await control.readReply(); // 220 欢迎语
       final user = source.username.trim().isEmpty
@@ -54,30 +59,38 @@ class FtpClient {
         await control.send('PASS $pass');
       }
       await control.send('TYPE I');
-      return _FtpSession(socket, control);
+      return session;
     } catch (_) {
-      control.dispose();
-      socket.destroy();
+      await session.close();
       rethrow;
     }
   }
 
   /// 列出 [dirPath] 目录。首次进入传配置里的 ftpRoot。
   Future<List<RemoteEntry>> list(String dirPath) async {
-    final session = await _connect();
+    final operation = _FtpListOperation();
     try {
-      final data = await session.openDataConnection();
-      await session.control.send('LIST $dirPath');
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in data) {
-        builder.add(chunk);
-      }
-      await session.drainCompletionReply();
-      final text = utf8.decode(builder.takeBytes(), allowMalformed: true);
-      return _parseList(text, dirPath);
+      return await _list(dirPath, operation).timeout(listTimeout);
     } finally {
-      await session.close();
+      // Future.timeout alone leaves its source Future and sockets running.
+      operation.close();
     }
+  }
+
+  Future<List<RemoteEntry>> _list(
+    String dirPath,
+    _FtpListOperation operation,
+  ) async {
+    final session = await _connect(operation: operation);
+    final data = await session.openDataConnection(operation: operation);
+    await session.control.send('LIST $dirPath');
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in data) {
+      builder.add(chunk);
+    }
+    await session.drainCompletionReply();
+    final text = utf8.decode(builder.takeBytes(), allowMalformed: true);
+    return _parseList(text, dirPath);
   }
 
   /// 打开一个远端文件，支持 REST 起点与本地截断终点。
@@ -209,6 +222,42 @@ class FtpClient {
   }
 }
 
+/// Owns even the connection attempts which have not produced a session yet.
+class _FtpListOperation {
+  ConnectionTask<Socket>? _connecting;
+  _FtpSession? session;
+  bool _closed = false;
+
+  Future<Socket> connect(String host, int port) async {
+    if (_closed) throw StateError('FTP 目录请求已结束');
+    final task = await Socket.startConnect(host, port);
+    _connecting = task;
+    if (_closed) task.cancel();
+    try {
+      final socket = await task.socket.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () {
+          task.cancel();
+          throw TimeoutException('FTP 连接超时');
+        },
+      );
+      if (_closed) {
+        socket.destroy();
+        throw StateError('FTP 目录请求已结束');
+      }
+      return socket;
+    } finally {
+      _connecting = null;
+    }
+  }
+
+  void close() {
+    _closed = true;
+    _connecting?.cancel();
+    unawaited(session?.close());
+  }
+}
+
 /// 一条 FTP 会话：控制连接 + 可选的数据连接。每次 list/open 都新建会话，
 /// 避免 PASV / REST 状态在多个请求之间互相污染。
 class _FtpSession {
@@ -219,7 +268,7 @@ class _FtpSession {
   Socket? _dataSocket;
   bool _closed = false;
 
-  Future<Socket> openDataConnection() async {
+  Future<Socket> openDataConnection({_FtpListOperation? operation}) async {
     final reply = await control.send('PASV');
     final match = RegExp(
       r'\((\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3})\)',
@@ -238,19 +287,19 @@ class _FtpSession {
         ? controlHost
         : pasvHost;
     Socket data;
+    Future<Socket> connect(String address) =>
+        operation?.connect(address, port) ??
+        Socket.connect(address, port, timeout: const Duration(seconds: 15));
     try {
-      data = await Socket.connect(
-        host,
-        port,
-        timeout: const Duration(seconds: 15),
-      );
+      data = await connect(host);
     } catch (_) {
+      if (_closed) rethrow;
       // 仍失败时再试控制连接对端，兼容 PASV 返回了另一个同网段地址的情况。
-      data = await Socket.connect(
-        controlHost,
-        port,
-        timeout: const Duration(seconds: 15),
-      );
+      data = await connect(controlHost);
+    }
+    if (_closed) {
+      data.destroy();
+      throw StateError('FTP 会话已结束');
     }
     _dataSocket = data;
     return data;

@@ -34,14 +34,16 @@ class BiliLibraryStore {
     _favorites
       ..clear()
       ..addAll(
-        _decode(prefs.getStringList(_favoritesKey))
-            .map(RemoteMediaRegistry.normalizeSong),
+        _decode(
+          prefs.getStringList(_favoritesKey),
+        ).map(RemoteMediaRegistry.normalizeSong),
       );
     _history
       ..clear()
       ..addAll(
-        _decode(prefs.getStringList(_historyKey))
-            .map(RemoteMediaRegistry.normalizeSong),
+        _decode(
+          prefs.getStringList(_historyKey),
+        ).map(RemoteMediaRegistry.normalizeSong),
       );
     _loaded = true;
     // 把恢复出来的 Song 连同封面一起回填进注册表，播放与列表显示时
@@ -84,7 +86,8 @@ class BiliLibraryStore {
   }
 
   bool isFavorite(String filePath) => _favorites.any(
-    (s) => RemoteMediaRegistry.identityOf(s.filePath) ==
+    (s) =>
+        RemoteMediaRegistry.identityOf(s.filePath) ==
         RemoteMediaRegistry.identityOf(filePath),
   );
 

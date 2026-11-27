@@ -63,10 +63,7 @@ class _NetworkMediaPageState extends State<NetworkMediaPage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
           child: Row(
             children: <Widget>[
-              Text(
-                '网络媒体',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              Text('网络媒体', style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(width: 20),
               SizedBox(
                 width: 190,

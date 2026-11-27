@@ -175,9 +175,8 @@ class DrivePairingServer {
         // network. Never let it share the probe cache or complete twice.
         if (_finished || _submitting) {
           _json(response, HttpStatus.conflict, <String, dynamic>{
-            'ok': false, 'error': _finished
-                ? '本次配对已完成，请在电视上重新打开配对页'
-                : '正在校验上一份凭据，请稍候',
+            'ok': false,
+            'error': _finished ? '本次配对已完成，请在电视上重新打开配对页' : '正在校验上一份凭据，请稍候',
           });
           return;
         }
@@ -245,16 +244,32 @@ class DrivePairingServer {
 
 /// 电视上的扫码配对对话框：二维码 + 局域网地址 + 配对码 + 取消按钮。
 /// 全部控件十字键可达；配对成功返回 [DrivePairingResult]。
-Future<DrivePairingResult?> showDrivePairingDialog(BuildContext context) {
+Future<DrivePairingResult?> showDrivePairingDialog(
+  BuildContext context, {
+  DrivePairingServer Function(
+    Future<String?> Function(DrivePairingResult) onSubmit,
+  )?
+  serverFactory,
+  Future<String> Function(RemoteSource)? accountLabel,
+}) {
   return showDialog<DrivePairingResult>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const _DrivePairingDialog(),
+    builder: (_) => _DrivePairingDialog(
+      serverFactory: serverFactory,
+      accountLabel: accountLabel,
+    ),
   );
 }
 
 class _DrivePairingDialog extends StatefulWidget {
-  const _DrivePairingDialog();
+  const _DrivePairingDialog({this.serverFactory, this.accountLabel});
+
+  final DrivePairingServer Function(
+    Future<String?> Function(DrivePairingResult) onSubmit,
+  )?
+  serverFactory;
+  final Future<String> Function(RemoteSource)? accountLabel;
 
   @override
   State<_DrivePairingDialog> createState() => _DrivePairingDialogState();
@@ -265,6 +280,7 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
   String? _error;
   bool _ready = false;
   DrivePairingResult? _paired;
+  bool _allowSuccessfulPop = false;
 
   @override
   void initState() {
@@ -273,7 +289,9 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
   }
 
   Future<void> _start() async {
-    final server = DrivePairingServer(onSubmit: _onSubmit);
+    final server =
+        widget.serverFactory?.call(_onSubmit) ??
+        DrivePairingServer(onSubmit: _onSubmit);
     try {
       await server.start();
       if (!mounted) {
@@ -295,7 +313,8 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
   Future<String?> _onSubmit(DrivePairingResult result) async {
     final probe = result.toSource('pairing-probe');
     try {
-      final account = await GoogleDriveAuth.accountLabel(probe);
+      final account =
+          await (widget.accountLabel ?? GoogleDriveAuth.accountLabel)(probe);
       if (!mounted) return '电视已关闭配对页';
       if (!_finished) {
         _finished = true;
@@ -324,6 +343,14 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
 
   bool _finished = false;
 
+  void _popPaired() {
+    if (_paired == null || _allowSuccessfulPop) return;
+    setState(() => _allowSuccessfulPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop(_paired);
+    });
+  }
+
   @override
   void dispose() {
     unawaited(_server?.stop());
@@ -334,104 +361,121 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final server = _server;
-    return AlertDialog(
-      title: const Text('扫码配对 Google Drive（只读）'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            if (_paired != null) ...<Widget>[
-              Icon(Icons.check_circle, size: 64, color: scheme.primary),
-              const SizedBox(height: 12),
-              Text(
-                '配对成功 · ${_paired!.account.isEmpty ? 'Google 账号' : _paired!.account}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+    return PopScope<DrivePairingResult>(
+      // Before success, Back keeps its normal cancel behavior. After validation
+      // succeeds, intercept Back for one frame so the route returns _paired.
+      canPop: _paired == null || _allowSuccessfulPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _paired != null) _popPaired();
+      },
+      child: AlertDialog(
+        title: const Text('扫码配对 Google Drive（只读）'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              if (_paired != null) ...<Widget>[
+                Icon(Icons.check_circle, size: 64, color: scheme.primary),
+                const SizedBox(height: 12),
+                Text(
+                  '配对成功 · ${_paired!.account.isEmpty ? 'Google 账号' : _paired!.account}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '凭据已保存在电视本机。按「完成」返回网络源列表。',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-            ] else if (_ready && server != null) ...<Widget>[
-              Container(
-                width: 190,
-                height: 190,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
+                const SizedBox(height: 8),
+                Text(
+                  '凭据已校验。按「完成」或返回键将此源添加到网络源列表。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-                child: QrImageView(
-                  data: server.url,
-                  version: QrVersions.auto,
-                  size: 174,
-                  padding: const EdgeInsets.all(6),
-                  backgroundColor: Colors.white,
-                  errorCorrectionLevel: QrErrorCorrectLevel.M,
+              ] else if (_ready && server != null) ...<Widget>[
+                Container(
+                  width: 190,
+                  height: 190,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: QrImageView(
+                    data: server.url,
+                    version: QrVersions.auto,
+                    size: 174,
+                    padding: const EdgeInsets.all(6),
+                    backgroundColor: Colors.white,
+                    errorCorrectionLevel: QrErrorCorrectLevel.M,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '用手机扫码，或在同一 WiFi 下打开：',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 4),
-              SelectableText(
-                server.url,
-                style: const TextStyle(fontSize: 13),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '配对码 ${server.pair}',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: scheme.primary,
-                  letterSpacing: 3,
+                const SizedBox(height: 12),
+                Text(
+                  '用手机扫码，或在同一 WiFi 下打开：',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '只请求 drive.readonly 只读权限。凭据直接提交到这台电视，'
-                '不经过任何第三方服务；配对页关闭后服务立即停止。',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-              ),
-            ] else if (_error != null)
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: scheme.error),
-              )
-            else
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: CircularProgressIndicator(),
-              ),
-          ],
-        ),
-      ),
-      actions: <Widget>[
-        if (_paired == null)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          )
-        else
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.of(context).pop(_paired),
-            child: const Text('完成'),
+                const SizedBox(height: 4),
+                SelectableText(
+                  server.url,
+                  style: const TextStyle(fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '配对码 ${server.pair}',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: scheme.primary,
+                    letterSpacing: 3,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '只请求 drive.readonly 只读权限。凭据直接提交到这台电视，'
+                  '不经过任何第三方服务；配对页关闭后服务立即停止。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ] else if (_error != null)
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.error),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: CircularProgressIndicator(),
+                ),
+            ],
           ),
-      ],
+        ),
+        actions: <Widget>[
+          if (_paired == null)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            )
+          else
+            TextButton(
+              autofocus: true,
+              onPressed: _popPaired,
+              child: const Text('完成'),
+            ),
+        ],
+      ),
     );
   }
 }

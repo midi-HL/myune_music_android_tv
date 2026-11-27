@@ -6,12 +6,16 @@ import 'statistics_models.dart';
 class PlaybackTracker {
   static final PlaybackTracker _instance = PlaybackTracker._internal();
   factory PlaybackTracker() => _instance;
-  PlaybackTracker._internal({DateTime Function()? now, void Function(SongPlayStat)? record})
-      : _now = now ?? DateTime.now,
-        _record = record ?? StatisticsManager().recordSongPlayed;
+  PlaybackTracker._internal({
+    DateTime Function()? now,
+    void Function(SongPlayStat)? record,
+  }) : _now = now ?? DateTime.now,
+       _record = record ?? StatisticsManager().recordSongPlayed;
 
-  PlaybackTracker.forTesting({required DateTime Function() now, required void Function(SongPlayStat) record})
-      : this._internal(now: now, record: record);
+  PlaybackTracker.forTesting({
+    required DateTime Function() now,
+    required void Function(SongPlayStat) record,
+  }) : this._internal(now: now, record: record);
 
   final DateTime Function() _now;
   final void Function(SongPlayStat) _record;

@@ -179,24 +179,24 @@ class BiliClient {
 
   /// 供 CDN 直链请求使用（mpv 访问 B 站 CDN 必须带 Referer / UA / Cookie）。
   Map<String, String> get cdnHeaders => <String, String>{
-        'User-Agent': _userAgent,
-        'Referer': _referer,
-        'Origin': 'https://www.bilibili.com',
-        'Cookie': _cookieHeader(),
-      };
+    'User-Agent': _userAgent,
+    'Referer': _referer,
+    'Origin': 'https://www.bilibili.com',
+    'Cookie': _cookieHeader(),
+  };
 
   /// 供封面图片下载使用（图片 CDN 不带 Cookie，但要带 UA / Referer）。
   Map<String, String> get imageHeaders => <String, String>{
-        'User-Agent': _userAgent,
-        'Referer': _referer,
-      };
+    'User-Agent': _userAgent,
+    'Referer': _referer,
+  };
 
   Map<String, String> _apiHeaders() => <String, String>{
-        'User-Agent': _userAgent,
-        'Referer': _referer,
-        'Accept': 'application/json, text/plain, */*',
-        'Cookie': _cookieHeader(),
-      };
+    'User-Agent': _userAgent,
+    'Referer': _referer,
+    'Accept': 'application/json, text/plain, */*',
+    'Cookie': _cookieHeader(),
+  };
 
   String _cookieHeader() {
     final parts = <String>[];
@@ -292,8 +292,7 @@ class BiliClient {
     };
   }
 
-  String _wbiFilter(String value) =>
-      value.replaceAll(RegExp(r"['!()*]"), '');
+  String _wbiFilter(String value) => value.replaceAll(RegExp(r"['!()*]"), '');
 
   Map<String, dynamic> _decode(String body) {
     try {
@@ -348,11 +347,7 @@ class BiliClient {
         Uri.https(
           'api.bilibili.com',
           '/x/web-interface/newlist',
-          <String, String>{
-            'rid': _musicRid,
-            'pn': page.toString(),
-            'ps': '20',
-          },
+          <String, String>{'rid': _musicRid, 'pn': page.toString(), 'ps': '20'},
         ),
       );
       if (result['code'] == 0) {
@@ -433,8 +428,9 @@ class BiliClient {
           title: _cleanHtml((item['title'] ?? '').toString()),
           author: author,
           cover: _normalizeCover(coverRaw),
-          description: _cleanHtml((item['desc'] ?? item['description'] ?? '')
-              .toString()),
+          description: _cleanHtml(
+            (item['desc'] ?? item['description'] ?? '').toString(),
+          ),
           durationSeconds: _parseDuration(
             item['duration'] ?? item['durationSeconds'],
           ),
@@ -477,18 +473,22 @@ class BiliClient {
     final data = result['data'];
     final list = data is Map ? data['result'] : null;
     if (list is! List) return <BiliVideo>[];
-    return list.whereType<Map<String, dynamic>>().map((item) {
-      final bvid = (item['bvid'] ?? '').toString();
-      final cover = _normalizeCover((item['pic'] ?? '').toString());
-      return BiliVideo(
-        bvid: bvid,
-        title: _cleanHtml((item['title'] ?? '').toString()),
-        author: _cleanHtml((item['author'] ?? '').toString()),
-        cover: cover,
-        description: _cleanHtml((item['description'] ?? '').toString()),
-        durationSeconds: _parseDuration(item['duration']),
-      );
-    }).where((v) => v.bvid.isNotEmpty).toList();
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map((item) {
+          final bvid = (item['bvid'] ?? '').toString();
+          final cover = _normalizeCover((item['pic'] ?? '').toString());
+          return BiliVideo(
+            bvid: bvid,
+            title: _cleanHtml((item['title'] ?? '').toString()),
+            author: _cleanHtml((item['author'] ?? '').toString()),
+            cover: cover,
+            description: _cleanHtml((item['description'] ?? '').toString()),
+            durationSeconds: _parseDuration(item['duration']),
+          );
+        })
+        .where((v) => v.bvid.isNotEmpty)
+        .toList();
   }
 
   /// 把 BV 号 / av 号转换成 B 站接口认识的参数。
@@ -511,9 +511,7 @@ class BiliClient {
       ),
     );
     if (result['code'] != 0) {
-      throw Exception(
-        '读取视频信息失败（${result['code']}）：${result['message'] ?? ''}',
-      );
+      throw Exception('读取视频信息失败（${result['code']}）：${result['message'] ?? ''}');
     }
     final data = result['data'];
     if (data is! Map) throw Exception('视频信息为空');
@@ -817,8 +815,7 @@ class BiliClient {
     for (final item in list) {
       if (item is! Map) continue;
       final rawId = item['id'];
-      final mediaId =
-          rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+      final mediaId = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
       if (mediaId == null || mediaId <= 0) continue;
       final attr = item['attr'] is num ? (item['attr'] as num).toInt() : 0;
       final count = item['media_count'] is num
@@ -852,17 +849,13 @@ class BiliClient {
   }) async {
     await _ensureIdentity();
     final json = await _getJson(
-      Uri.https(
-        'api.bilibili.com',
-        '/x/v3/fav/resource/list',
-        <String, String>{
-          'media_id': '$mediaId',
-          'pn': '$pn',
-          'ps': '${ps.clamp(1, 20)}',
-          'platform': 'web',
-          'type': '0',
-        },
-      ),
+      Uri.https('api.bilibili.com', '/x/v3/fav/resource/list', <String, String>{
+        'media_id': '$mediaId',
+        'pn': '$pn',
+        'ps': '${ps.clamp(1, 20)}',
+        'platform': 'web',
+        'type': '0',
+      }),
     );
     final code = json['code'] is num ? (json['code'] as num).toInt() : -1;
     if (code == -403) {
@@ -946,9 +939,7 @@ class BiliClient {
       );
     }
     final data = result['data'];
-    final status = data is Map
-        ? (data['code'] as num?)?.toInt() ?? -1
-        : -1;
+    final status = data is Map ? (data['code'] as num?)?.toInt() ?? -1 : -1;
     switch (status) {
       case 0:
         final cookie = _extractCookie(data is Map ? data : null, response);

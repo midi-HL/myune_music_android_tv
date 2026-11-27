@@ -41,10 +41,7 @@ TvGamepadIconStyle resolveGamepadIconStyle(
   return TvGamepadIconStyle.xbox;
 }
 
-String gamepadButtonLabel(
-  TvGamepadButton button,
-  TvGamepadIconStyle style,
-) {
+String gamepadButtonLabel(TvGamepadButton button, TvGamepadIconStyle style) {
   final ps = style == TvGamepadIconStyle.playStation;
   switch (button) {
     case TvGamepadButton.a:

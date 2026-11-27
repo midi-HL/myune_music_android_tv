@@ -33,7 +33,8 @@ class TvDirectionalFocusAction extends Action<TvDirectionalFocusIntent> {
   bool isEnabled(TvDirectionalFocusIntent intent) {
     final focus = FocusManager.instance.primaryFocus;
     if (!TvFocusController.isEditableFocus(focus)) return true;
-    final vertical = intent.direction == TraversalDirection.up ||
+    final vertical =
+        intent.direction == TraversalDirection.up ||
         intent.direction == TraversalDirection.down;
     // Shortcuts only lets an ancestor handle the key when this Action is
     // disabled. Returning KeyEventResult.ignored from invoke is insufficient:
@@ -61,7 +62,8 @@ class TvDirectionalFocusAction extends Action<TvDirectionalFocusIntent> {
     }
 
     // 输入场景由 isEnabled 让 Shortcuts 放行；这里保留直接调用时的防御。
-    final vertical = intent.direction == TraversalDirection.up ||
+    final vertical =
+        intent.direction == TraversalDirection.up ||
         intent.direction == TraversalDirection.down;
     if (_isEditableFocus(node) &&
         !(vertical && TvFocusController.isSingleLineEditableFocus(node))) {
@@ -270,8 +272,8 @@ class TvFocusController {
       _schedule((context) => ModalRoute.of(context) == route);
 
   void scheduleFocusInDrawer() => _schedule(
-        (context) => context.findAncestorWidgetOfExactType<Drawer>() != null,
-      );
+    (context) => context.findAncestorWidgetOfExactType<Drawer>() != null,
+  );
 
   void scheduleFocusWhere(bool Function(BuildContext) where) =>
       _schedule(where);
@@ -328,9 +330,11 @@ class TvFocusController {
   /// 全宽列表项、抽屉表单行都必须保留。
   static bool isPageContainerLike(Rect rect, Size screen) {
     if (rect.width <= 0 || rect.height <= 0) return true;
-    final bool pageLike = rect.width >= screen.width * 0.92 &&
+    final bool pageLike =
+        rect.width >= screen.width * 0.92 &&
         rect.height >= screen.height * 0.88;
-    final bool tallRail = rect.height >= screen.height * 0.80 &&
+    final bool tallRail =
+        rect.height >= screen.height * 0.80 &&
         rect.width <= screen.width * 0.25;
     return pageLike || tallRail;
   }
@@ -364,8 +368,9 @@ class TvFocusController {
   /// 用于「页面刚打开 / 控件栏刚从隐藏恢复」这类必须立刻生效的场景，
   /// 不受 _schedule 两帧延迟影响。
   bool focusFirstWhere(bool Function(BuildContext) where) {
-    final matched = collectCandidates(FocusManager.instance.rootScope)
-        .where((candidate) {
+    final matched = collectCandidates(FocusManager.instance.rootScope).where((
+      candidate,
+    ) {
       final context = candidate.node.context;
       if (context == null || !context.mounted) return false;
       try {
@@ -391,21 +396,21 @@ class TvFocusController {
   ) {
     final manager = FocusManager.instance;
     final screen = screenSize();
-    final row = collectCandidates(manager.rootScope).where((c) {
-      final context = c.node.context;
-      if (context == null || !context.mounted) return false;
-      if (isPageContainerLike(c.rect, screen)) return false;
-      try {
-        return inScope(context);
-      } catch (_) {
-        return false;
-      }
-    }).toList()
-      ..sort((a, b) {
-        final rowDiff = (a.rect.top - b.rect.top).abs();
-        if (rowDiff > 12.0) return a.rect.top.compareTo(b.rect.top);
-        return a.rect.left.compareTo(b.rect.left);
-      });
+    final row =
+        collectCandidates(manager.rootScope).where((c) {
+          final context = c.node.context;
+          if (context == null || !context.mounted) return false;
+          if (isPageContainerLike(c.rect, screen)) return false;
+          try {
+            return inScope(context);
+          } catch (_) {
+            return false;
+          }
+        }).toList()..sort((a, b) {
+          final rowDiff = (a.rect.top - b.rect.top).abs();
+          if (rowDiff > 12.0) return a.rect.top.compareTo(b.rect.top);
+          return a.rect.left.compareTo(b.rect.left);
+        });
     if (row.isEmpty) return false;
     final current = manager.primaryFocus;
     final index = row.indexWhere((c) => c.node == current);
@@ -449,7 +454,8 @@ class TvFocusController {
     }
 
     final current = manager.primaryFocus;
-    final invalid = current == null ||
+    final invalid =
+        current == null ||
         current == manager.rootScope ||
         current.context == null ||
         !current.context!.mounted;
@@ -503,7 +509,8 @@ class TvFocusController {
     // 用 epsilon=2 会把同一行左侧的 mini 封面当成「上方候选」，按 UP 就在
     // 控制栏内部横跳，而不是回到主内容区。左右键仍用 epsilon。
     const double verticalMinDelta = 12.0;
-    final bool vertical = direction == TraversalDirection.up ||
+    final bool vertical =
+        direction == TraversalDirection.up ||
         direction == TraversalDirection.down;
 
     // 上下方向采用「同区优先、边界溢出」，而不是 v1.6.1 的硬锁区。
@@ -515,8 +522,7 @@ class TvFocusController {
     //    溢出到相邻层，恢复遥控器应有的直觉（v1.6.1 硬锁区把区域间的
     //    自然往返也封死了，实测只能靠左右键绕行）。
     //  * 左右键不锁区（zone == null），保证从侧栏按 RIGHT 能进主内容区。
-    final _NavZone? zone =
-        lockZone && vertical ? zoneOf(cur, screen) : null;
+    final _NavZone? zone = lockZone && vertical ? zoneOf(cur, screen) : null;
 
     // rail / content 同属上层（左右并排），bottomBar 是下层。垂直溢出只
     // 允许 上层 --DOWN--> 下层、下层 --UP--> 上层；rail <-> content 是
@@ -543,7 +549,8 @@ class TvFocusController {
     // 保持在控制栏那一行。v1.7.0 的边界溢出会把焦点带离控制栏、甚至落到
     // 整页根节点，破坏 v1.2.0 的「按 UP/DOWN 焦点不丢失」回归。
     // 抽屉 / 弹窗打开时 activeLayer != null，必须照常导航（v1.6.1 抽屉修复）。
-    if (lockZone && vertical &&
+    if (lockZone &&
+        vertical &&
         TvFocusController.instance.hasRestoreHandler &&
         activeLayer == null) {
       return false;
@@ -648,18 +655,15 @@ class TvFocusController {
             direction == TraversalDirection.right;
         final double overlap = horizontal
             ? math.min(currentRect.bottom, candidate.rect.bottom) -
-                math.max(currentRect.top, candidate.rect.top)
+                  math.max(currentRect.top, candidate.rect.top)
             : math.min(currentRect.right, candidate.rect.right) -
-                math.max(currentRect.left, candidate.rect.left);
+                  math.max(currentRect.left, candidate.rect.left);
         final double axisExtent = horizontal
             ? math.min(currentRect.height, candidate.rect.height)
             : math.min(currentRect.width, candidate.rect.width);
-        final bool aligned =
-            axisExtent > 0 && overlap >= axisExtent * 0.5;
-        final double secondaryWeight =
-            relaxed ? 2.0 : (aligned ? 1.2 : 3.5);
-        final double crossPenalty =
-            relaxed || aligned ? 0.0 : axisExtent;
+        final bool aligned = axisExtent > 0 && overlap >= axisExtent * 0.5;
+        final double secondaryWeight = relaxed ? 2.0 : (aligned ? 1.2 : 3.5);
+        final double crossPenalty = relaxed || aligned ? 0.0 : axisExtent;
         final score = primary + secondary * secondaryWeight + crossPenalty;
         if (score < localScore) {
           localScore = score;
@@ -742,7 +746,9 @@ class TvFocusController {
   // 返回当前可聚焦控件对应的 context，供返回键查找抽屉所属 Scaffold。
   static List<BuildContext> focusableContexts() {
     final out = <BuildContext>[];
-    for (final candidate in collectCandidates(FocusManager.instance.rootScope)) {
+    for (final candidate in collectCandidates(
+      FocusManager.instance.rootScope,
+    )) {
       final context = candidate.node.context;
       if (context != null && context.mounted) out.add(context);
     }
@@ -751,11 +757,7 @@ class TvFocusController {
 
   // 用 children 而非 traversalChildren：FocusScopeNode 在
   // canRequestFocus=false 时 traversalChildren 为空，会漏掉抽屉 / 浮层控件。
-  static void _collect(
-    FocusNode node,
-    List<_FocusCandidate> out,
-    int depth,
-  ) {
+  static void _collect(FocusNode node, List<_FocusCandidate> out, int depth) {
     if (depth > 24) return;
     // ExcludeFocus（以及 Focus(descendantsAreFocusable:false)）会让整棵子树
     // 退出焦点链。IndexedStack 的离屏子页虽然仍参与 layout，RenderBox 与
@@ -967,8 +969,10 @@ class TvFocusHighlight extends StatefulWidget {
     this.debugLabel,
     this.focusNode,
     super.key,
-  }) : assert(builder != null || child != null,
-            'TvFocusHighlight needs either builder or child');
+  }) : assert(
+         builder != null || child != null,
+         'TvFocusHighlight needs either builder or child',
+       );
 
   /// 自定义聚焦外观（侧边栏要同时区分 selected / focused）。
   final Widget Function(BuildContext context, bool focused)? builder;
@@ -1068,6 +1072,7 @@ class TvAdjustableSlider extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.enabled = true,
     this.divisions,
     this.onChangeEnd,
     this.vertical = false,
@@ -1080,6 +1085,7 @@ class TvAdjustableSlider extends StatefulWidget {
   final double max;
   final int? divisions;
   final ValueChanged<double> onChanged;
+  final bool enabled;
   final ValueChanged<double>? onChangeEnd;
   final bool vertical;
 
@@ -1094,16 +1100,24 @@ class _TvAdjustableSliderState extends State<TvAdjustableSlider> {
   void initState() {
     super.initState();
     _node = FocusNode(debugLabel: 'tv-adjustable-slider');
-    // 注册到唯一会触发的方向键入口（TvDirectionalFocusAction）。
-    TvFocusController.instance.registerSlider(_node, _handleDirection);
+    if (widget.enabled) _register();
   }
 
   @override
   void didUpdateWidget(TvAdjustableSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) {
+      TvFocusController.instance.unregisterSlider(_node);
+      if (_node.hasFocus) _node.unfocus();
+      return;
+    }
     // 值/回调随 setState 变化时重新注册，保证 handler 读到最新参数。
-    TvFocusController.instance.registerSlider(_node, _handleDirection);
+    // 恢复 enabled 时也重新登记之前已禁用并注销的滑块。
+    _register();
   }
+
+  void _register() =>
+      TvFocusController.instance.registerSlider(_node, _handleDirection);
 
   @override
   void dispose() {
@@ -1113,11 +1127,12 @@ class _TvAdjustableSliderState extends State<TvAdjustableSlider> {
   }
 
   bool _handleDirection(TraversalDirection direction, FocusNode current) {
+    if (!widget.enabled) return false;
     final bool isAdjust = widget.vertical
         ? (direction == TraversalDirection.up ||
-            direction == TraversalDirection.down)
+              direction == TraversalDirection.down)
         : (direction == TraversalDirection.left ||
-            direction == TraversalDirection.right);
+              direction == TraversalDirection.right);
     if (isAdjust) {
       final bool increase = widget.vertical
           ? direction == TraversalDirection.up
@@ -1168,8 +1183,8 @@ class _TvAdjustableSliderState extends State<TvAdjustableSlider> {
     // Slider 内部会吞键的 Focus / Shortcuts 退出焦点链；鼠标 / 触控不受影响。
     return Focus(
       focusNode: _node,
-      canRequestFocus: true,
-      skipTraversal: false,
+      canRequestFocus: widget.enabled,
+      skipTraversal: !widget.enabled,
       descendantsAreFocusable: false,
       descendantsAreTraversable: false,
       child: widget.child,
@@ -1242,14 +1257,16 @@ class _TvFocusScopeState extends State<TvFocusScope> {
     final focus = manager.primaryFocus;
     // 1) 输入框方向键交给框架做光标移动，不能吞。
     if (TvFocusController.isEditableFocus(focus)) {
-      final vertical = direction == TraversalDirection.up ||
+      final vertical =
+          direction == TraversalDirection.up ||
           direction == TraversalDirection.down;
       if (!vertical || !TvFocusController.isSingleLineEditableFocus(focus)) {
         return false;
       }
     }
 
-    final valid = focus != null &&
+    final valid =
+        focus != null &&
         focus != manager.rootScope &&
         TvFocusController.isValidFocus(focus);
     if (!valid) {

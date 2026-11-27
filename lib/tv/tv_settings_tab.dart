@@ -43,9 +43,7 @@ class TvSettingsTab extends StatelessWidget {
           children: <Widget>[
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text(
-                'Xbox 与 PlayStation 手柄共用同一套按键映射，这里只切换界面上显示的按钮图标。',
-              ),
+              child: Text('Xbox 与 PlayStation 手柄共用同一套按键映射，这里只切换界面上显示的按钮图标。'),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -54,7 +52,9 @@ class TvSettingsTab extends StatelessWidget {
                   for (final style in TvGamepadIconStyle.values)
                     ButtonSegment<TvGamepadIconStyle>(
                       value: style,
-                      label: Text(tvGamepadIconStyleLabels[style] ?? style.name),
+                      label: Text(
+                        tvGamepadIconStyleLabels[style] ?? style.name,
+                      ),
                     ),
                 ],
                 selected: <TvGamepadIconStyle>{settings.gamepadIconStyle},
@@ -105,29 +105,28 @@ class TvSettingsTab extends StatelessWidget {
             ),
           ],
         ),
-        if (TvDevice.isTv) _SectionCard(
-          title: '电视画面',
-          children: <Widget>[
-            _ScaleSlider(
-              label: '界面缩放',
-              value: settings.uiScale,
-              min: 0.8,
-              max: 1.3,
-              divisions: 10,
-              display: '${(settings.uiScale * 100).round()}%',
-              hint: '10-foot UI 字号与控件整体比例，默认 100%。',
-              onChanged: settings.setUiScale,
-            ),
-          ],
-        ),
+        if (TvDevice.isTv)
+          _SectionCard(
+            title: '电视画面',
+            children: <Widget>[
+              _ScaleSlider(
+                label: '界面缩放',
+                value: settings.uiScale,
+                min: 0.8,
+                max: 1.3,
+                divisions: 10,
+                display: '${(settings.uiScale * 100).round()}%',
+                hint: '10-foot UI 字号与控件整体比例，默认 100%。',
+                onChanged: settings.setUiScale,
+              ),
+            ],
+          ),
         _SectionCard(
           title: '遥控器',
           children: <Widget>[
             SwitchListTile(
               title: const Text('遥控器带媒体键'),
-              subtitle: const Text(
-                '关闭后不依赖全局媒体快捷键；方向键 + OK 仍可完成全部操作。',
-              ),
+              subtitle: const Text('关闭后不依赖全局媒体快捷键；方向键 + OK 仍可完成全部操作。'),
               value: settings.remoteHasMediaKeys,
               onChanged: settings.setRemoteHasMediaKeys,
             ),
@@ -138,18 +137,14 @@ class TvSettingsTab extends StatelessWidget {
           children: <Widget>[
             SwitchListTile(
               title: const Text('学习模式'),
-              subtitle: const Text(
-                '开启后按下的每个键都会被记录，期间不触发任何播放动作。用于兼容厂商私有键值。',
-              ),
+              subtitle: const Text('开启后按下的每个键都会被记录，期间不触发任何播放动作。用于兼容厂商私有键值。'),
               value: settings.learningMode,
               onChanged: settings.setLearningMode,
             ),
             if (settings.learningMode)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Text(
-                  '正在学习：请按需要绑定的按键，然后在下方为它选择动作，完成后关闭学习模式。',
-                ),
+                child: Text('正在学习：请按需要绑定的按键，然后在下方为它选择动作，完成后关闭学习模式。'),
               ),
             if (settings.learnedKeys.isEmpty)
               const Padding(
@@ -176,7 +171,8 @@ class TvSettingsTab extends StatelessWidget {
                       Expanded(
                         child: DropdownButton<TvAction>(
                           isExpanded: true,
-                          value: settings.customBindings[learned.keyCode] ??
+                          value:
+                              settings.customBindings[learned.keyCode] ??
                               TvAction.none,
                           items: <DropdownMenuItem<TvAction>>[
                             for (final action in TvAction.values)
@@ -218,10 +214,7 @@ class TvSettingsTab extends StatelessWidget {
         _SectionCard(
           title: '键位速查',
           children: <Widget>[
-            _KeyMapTile(
-              title: '遥控器（含媒体键）',
-              bindings: TvKeyMaps.remote,
-            ),
+            _KeyMapTile(title: '遥控器（含媒体键）', bindings: TvKeyMaps.remote),
             _KeyMapTile(
               title: '手柄（Xbox / PlayStation 物理位置一致）',
               bindings: TvKeyMaps.gamepad,

@@ -9,7 +9,11 @@ void main() {
     fakeAsync((time) {
       var records = 0;
       final tracker = PlaybackTracker.forTesting(
-        now: () => DateTime(2026).add(time.elapsed), record: (_) { records++; });
+        now: () => DateTime(2026).add(time.elapsed),
+        record: (_) {
+          records++;
+        },
+      );
       tracker.startTracking(song);
       time.elapse(const Duration(seconds: 29));
       expect(records, 0);
@@ -24,7 +28,11 @@ void main() {
     fakeAsync((time) {
       var records = 0;
       final tracker = PlaybackTracker.forTesting(
-        now: () => DateTime(2026).add(time.elapsed), record: (_) { records++; });
+        now: () => DateTime(2026).add(time.elapsed),
+        record: (_) {
+          records++;
+        },
+      );
       tracker.startTracking(song);
       time.elapse(const Duration(seconds: 10));
       tracker.resumeTracking();
@@ -44,7 +52,11 @@ void main() {
     fakeAsync((time) {
       var records = 0;
       final tracker = PlaybackTracker.forTesting(
-        now: () => DateTime(2026).add(time.elapsed), record: (_) { records++; });
+        now: () => DateTime(2026).add(time.elapsed),
+        record: (_) {
+          records++;
+        },
+      );
       tracker.startTracking(song);
       time.elapse(const Duration(seconds: 10));
       tracker.stopTracking();

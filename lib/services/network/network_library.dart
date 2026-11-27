@@ -32,11 +32,15 @@ class NetworkLibraryStore {
   /// Provider selection key for a retained network page. Progress/volume
   /// notifications must not redraw the directory, but favorite changes must.
   static String playlistSignature(Iterable<Playlist> playlists) {
-    final keys = playlists.where((playlist) => playlist.isDefault)
-        .expand((playlist) => playlist.songFilePaths)
-        .map(RemoteMediaRegistry.identityOf)
-        .where((key) => key.startsWith('nas:') || key.startsWith('gd:'))
-        .toSet().toList()..sort();
+    final keys =
+        playlists
+            .where((playlist) => playlist.isDefault)
+            .expand((playlist) => playlist.songFilePaths)
+            .map(RemoteMediaRegistry.identityOf)
+            .where((key) => key.startsWith('nas:') || key.startsWith('gd:'))
+            .toSet()
+            .toList()
+          ..sort();
     return jsonEncode(keys);
   }
 
@@ -64,9 +68,9 @@ class NetworkLibraryStore {
     _favorites
       ..clear()
       ..addAll(
-        _decode(prefs.getStringList(_favoritesKey))
-            .map(RemoteMediaRegistry.normalizeSong)
-            .where(isNetworkDrive),
+        _decode(
+          prefs.getStringList(_favoritesKey),
+        ).map(RemoteMediaRegistry.normalizeSong).where(isNetworkDrive),
       );
     _loaded = true;
     // 回填注册表：歌单 / 播放队列 / 详情页都能直接显示标题、封面、时长。
@@ -119,8 +123,7 @@ class NetworkLibraryStore {
     final normalized = RemoteMediaRegistry.normalizeSong(song);
     final key = RemoteMediaRegistry.identityOf(normalized.filePath);
     final index = _favorites.indexWhere(
-      (s) =>
-          RemoteMediaRegistry.identityOf(s.filePath) == key,
+      (s) => RemoteMediaRegistry.identityOf(s.filePath) == key,
     );
     final added = index < 0;
     if (added) {
@@ -148,8 +151,7 @@ class NetworkLibraryStore {
       final song = RemoteMediaRegistry.normalizeSong(raw);
       final key = RemoteMediaRegistry.identityOf(song.filePath);
       if (_favorites.any(
-        (s) =>
-            RemoteMediaRegistry.identityOf(s.filePath) == key,
+        (s) => RemoteMediaRegistry.identityOf(s.filePath) == key,
       )) {
         continue;
       }
@@ -169,8 +171,7 @@ class NetworkLibraryStore {
     final key = RemoteMediaRegistry.identityOf(filePath);
     final before = _favorites.length;
     _favorites.removeWhere(
-      (s) =>
-          RemoteMediaRegistry.identityOf(s.filePath) == key,
+      (s) => RemoteMediaRegistry.identityOf(s.filePath) == key,
     );
     if (_favorites.length != before) await _persist();
   }

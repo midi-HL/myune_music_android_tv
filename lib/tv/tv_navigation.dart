@@ -34,7 +34,8 @@ class TvBackHandler {
     final focused = FocusManager.instance.primaryFocus;
     final contexts = <BuildContext>[
       if (focused?.context != null &&
-          TvFocusController.rectOf(focused!) != null) focused!.context!,
+          TvFocusController.rectOf(focused!) != null)
+        focused!.context!,
       ...TvFocusController.focusableContexts(),
     ];
     for (final context in contexts) {

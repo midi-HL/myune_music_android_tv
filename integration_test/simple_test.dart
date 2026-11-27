@@ -6,8 +6,9 @@ import 'package:myune_music/main.dart' as app;
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Application starts with its native services and providers',
-      (tester) async {
+  testWidgets('Application starts with its native services and providers', (
+    tester,
+  ) async {
     await app.main();
     // Player backgrounds can animate continuously; use a bounded wait.
     await tester.pump();

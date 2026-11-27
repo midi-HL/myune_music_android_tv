@@ -288,5 +288,43 @@ void main() {
       expect(handler.currentLyrics, isNotEmpty);
       expect(handler.currentLyrics.first.texts.first, '你好');
     });
+
+    for (final awlrc in [false, true]) {
+      test('秒级和小数时间戳跨分钟边界可混用 (awlrc=$awlrc)', () async {
+        final songPath = p.join(tempDir.path, 'seconds.mp3');
+        const content =
+            '[00:00]zero\n'
+            '[00:59.9]before minute\n'
+            '[01:00]minute boundary\n'
+            '[01:00.125]fraction\n'
+            '[01:01:25]legacy fraction';
+        final contents = awlrc
+            ? '[awlrc:awlrc:${base64Encode(utf8.encode(content))}]'
+            : content;
+        await File(p.join(tempDir.path, 'seconds.lrc')).writeAsString(contents);
+        final handler = await buildHandler(['lrc']);
+        addTearDown(handler.dispose);
+
+        await handler.loadLyricsForSong(songPath);
+
+        final lyrics = handler.currentLyrics
+            .where((line) => !line.isInterlude)
+            .toList();
+        expect(lyrics.map((line) => line.texts.single), [
+          'zero',
+          'before minute',
+          'minute boundary',
+          'fraction',
+          'legacy fraction',
+        ]);
+        expect(lyrics.map((line) => line.timestamp.inMilliseconds), [
+          0,
+          59900,
+          60000,
+          60125,
+          61250,
+        ]);
+      });
+    }
   });
 }

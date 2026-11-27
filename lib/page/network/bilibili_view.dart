@@ -17,30 +17,24 @@ import 'tv_network_widgets.dart';
 /// - [cloudFavorites]：B 站账号的收藏夹（先列收藏夹再进内容，需扫码登录）。
 /// 两者并存、分两个入口，互不覆盖。
 /// - [history] 恒为本机播放记录，不读取 B 站服务端观看历史。
-enum _BiliSection {
-  recommend,
-  search,
-  history,
-  favorites,
-  cloudFavorites,
-}
+enum _BiliSection { recommend, search, history, favorites, cloudFavorites }
 
 extension _BiliSectionLabel on _BiliSection {
   String get label => switch (this) {
-        _BiliSection.recommend => '推荐',
-        _BiliSection.search => '搜索结果',
-        _BiliSection.history => '历史播放',
-        _BiliSection.favorites => '本地收藏',
-        _BiliSection.cloudFavorites => 'B站收藏夹',
-      };
+    _BiliSection.recommend => '推荐',
+    _BiliSection.search => '搜索结果',
+    _BiliSection.history => '历史播放',
+    _BiliSection.favorites => '本地收藏',
+    _BiliSection.cloudFavorites => 'B站收藏夹',
+  };
 
   IconData get icon => switch (this) {
-        _BiliSection.recommend => Icons.auto_awesome_outlined,
-        _BiliSection.search => Icons.search,
-        _BiliSection.history => Icons.history,
-        _BiliSection.favorites => Icons.star_border,
-        _BiliSection.cloudFavorites => Icons.folder_special_outlined,
-      };
+    _BiliSection.recommend => Icons.auto_awesome_outlined,
+    _BiliSection.search => Icons.search,
+    _BiliSection.history => Icons.history,
+    _BiliSection.favorites => Icons.star_border,
+    _BiliSection.cloudFavorites => Icons.folder_special_outlined,
+  };
 }
 
 /// 「哔哩哔哩」标签页。
@@ -374,8 +368,11 @@ class BilibiliViewState extends State<BilibiliView>
   Future<void> _loadRecommend() async {
     final page = _page;
     final request = ++_listRequest;
-    bool isCurrent() => mounted && request == _listRequest &&
-        _section == _BiliSection.recommend && _page == page;
+    bool isCurrent() =>
+        mounted &&
+        request == _listRequest &&
+        _section == _BiliSection.recommend &&
+        _page == page;
     setState(() {
       _loading = true;
       _error = null;
@@ -406,18 +403,18 @@ class BilibiliViewState extends State<BilibiliView>
     final keyword = _keyword.trim();
     final page = _page;
     final request = ++_listRequest;
-    bool isCurrent() => mounted && request == _listRequest &&
-        _section == _BiliSection.search && _keyword.trim() == keyword &&
+    bool isCurrent() =>
+        mounted &&
+        request == _listRequest &&
+        _section == _BiliSection.search &&
+        _keyword.trim() == keyword &&
         _page == page;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final results = await BiliClient.instance.search(
-        keyword,
-        page: page,
-      );
+      final results = await BiliClient.instance.search(keyword, page: page);
       if (!isCurrent()) return;
       setState(() {
         _results = results;
@@ -455,7 +452,8 @@ class BilibiliViewState extends State<BilibiliView>
     });
     if (section == _BiliSection.recommend && _recommend.isEmpty) {
       await _loadRecommend();
-    } else if (section == _BiliSection.search && _results.isEmpty &&
+    } else if (section == _BiliSection.search &&
+        _results.isEmpty &&
         _keyword.trim().isNotEmpty) {
       await _search();
     } else if (section == _BiliSection.history ||
@@ -469,7 +467,9 @@ class BilibiliViewState extends State<BilibiliView>
   /// 进入「B站收藏夹」：拉取账号收藏夹列表。
   Future<void> _loadFavFolders() async {
     final request = ++_favRequest;
-    bool isCurrent() => mounted && request == _favRequest &&
+    bool isCurrent() =>
+        mounted &&
+        request == _favRequest &&
         _section == _BiliSection.cloudFavorites;
     if (mounted) {
       setState(() {
@@ -499,7 +499,9 @@ class BilibiliViewState extends State<BilibiliView>
   /// 选中某个收藏夹，读取第一页内容。
   Future<void> _openFolder(BiliFavFolder folder) async {
     final request = ++_favRequest;
-    bool isCurrent() => mounted && request == _favRequest &&
+    bool isCurrent() =>
+        mounted &&
+        request == _favRequest &&
         _section == _BiliSection.cloudFavorites &&
         _activeFolder?.mediaId == folder.mediaId;
     setState(() {
@@ -535,7 +537,9 @@ class BilibiliViewState extends State<BilibiliView>
     final folder = _activeFolder;
     if (folder == null || _favLoading || !_favHasMore) return;
     final request = ++_favRequest;
-    bool isCurrent() => mounted && request == _favRequest &&
+    bool isCurrent() =>
+        mounted &&
+        request == _favRequest &&
         _section == _BiliSection.cloudFavorites &&
         _activeFolder?.mediaId == folder.mediaId;
     setState(() => _favLoading = true);
@@ -563,8 +567,8 @@ class BilibiliViewState extends State<BilibiliView>
 
   Future<void> _openDetail(BiliVideo video) async {
     final request = ++_detailRequest;
-    bool isCurrent() => mounted && request == _detailRequest &&
-        _selected != null;
+    bool isCurrent() =>
+        mounted && request == _detailRequest && _selected != null;
     setState(() {
       _selected = video;
       _detail = null;
@@ -577,8 +581,11 @@ class BilibiliViewState extends State<BilibiliView>
       setState(() {
         // Canonicalize an av/link input as soon as the API supplies its BV id.
         _selected = BiliVideo(
-          bvid: detail.bvid, title: detail.title, author: detail.author,
-          cover: detail.cover, description: video.description,
+          bvid: detail.bvid,
+          title: detail.title,
+          author: detail.author,
+          cover: detail.cover,
+          description: video.description,
           durationSeconds: video.durationSeconds,
         );
         _detail = detail;
@@ -629,10 +636,7 @@ class BilibiliViewState extends State<BilibiliView>
 
   Future<bool> _ensureProxy() async {
     if (await NetworkMediaService.ensureProxy()) return true;
-    await showTvAlert(
-      context,
-      '本机流代理未启动（端口 18765-18774 可能被占用），请重启应用后再试',
-    );
+    await showTvAlert(context, '本机流代理未启动（端口 18765-18774 可能被占用），请重启应用后再试');
     return false;
   }
 
@@ -687,10 +691,9 @@ class BilibiliViewState extends State<BilibiliView>
 
   Future<void> _playSong(Song song) async {
     if (!await _ensureProxy()) return;
-    await context.read<PlaylistContentNotifier>().playFromDynamicList(
-      <Song>[song],
-      0,
-    );
+    await context.read<PlaylistContentNotifier>().playFromDynamicList(<Song>[
+      song,
+    ], 0);
     await _recordPlay(song);
   }
 
@@ -803,10 +806,14 @@ class BilibiliViewState extends State<BilibiliView>
                 onPressed: () => _changePage(1),
               ),
               const SizedBox(width: 10),
-              if (_canPage) Text(
-                '第 $_page 页',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
+              if (_canPage)
+                Text(
+                  '第 $_page 页',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 6),
@@ -898,9 +905,7 @@ class BilibiliViewState extends State<BilibiliView>
             message: _section == _BiliSection.recommend
                 ? '按「重新加载」获取推荐，或用「搜索」找内容'
                 : '没有搜索结果，换个关键词或翻页试试',
-            actionLabel: _section == _BiliSection.recommend
-                ? '重新加载'
-                : '搜索',
+            actionLabel: _section == _BiliSection.recommend ? '重新加载' : '搜索',
             onAction: _section == _BiliSection.recommend
                 ? _loadRecommend
                 : _promptSearch,

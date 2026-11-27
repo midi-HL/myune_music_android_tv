@@ -167,11 +167,13 @@ class QQMusicFetcher {
         artist: artist,
         candidateTitles: [song['title'], song['name']].whereType<String>(),
         candidateArtists: singers is List
-            ? singers.whereType<Map>().map((item) => item['name']).whereType<String>()
+            ? singers
+                  .whereType<Map>()
+                  .map((item) => item['name'])
+                  .whereType<String>()
             : const <String>[],
       );
-    }).toList()
-      ..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
+    }).toList()..sort((a, b) => scoreSong(b).compareTo(scoreSong(a)));
     if (sortedSongs.isEmpty) return null;
     final first = sortedSongs.first;
 

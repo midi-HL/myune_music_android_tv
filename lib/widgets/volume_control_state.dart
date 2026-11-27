@@ -81,66 +81,68 @@ class VolumeControlState extends State<VolumeControl> {
   Widget _buildOverlayContent(PlaylistContentNotifier playlistNotifier) {
     return Consumer<PlaylistContentNotifier>(
       builder: (context, playlistNotifier, child) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 44,
-            height: 130,
-            child: Builder(builder: (context) {
-              final slider = RotatedBox(
-              quarterTurns: -1, // 横向滑块旋转成垂直显示
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 6,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 9,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 14,
-                  ),
-                ),
-                child: Consumer<PlaylistContentNotifier>(
-                  builder: (context, notifier, child) {
-                    return Slider(
-                      value: notifier.volume,
-                      min: 0,
-                      max: 100,
-                      onChanged: (value) {
-                        notifier.setVolume(value);
-                      },
-                    );
-                  },
-                ),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 44,
+              height: 130,
+              child: Builder(
+                builder: (context) {
+                  final slider = RotatedBox(
+                    quarterTurns: -1, // 横向滑块旋转成垂直显示
+                    child: SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        trackHeight: 6,
+                        thumbShape: const RoundSliderThumbShape(
+                          enabledThumbRadius: 9,
+                        ),
+                        overlayShape: const RoundSliderOverlayShape(
+                          overlayRadius: 14,
+                        ),
+                      ),
+                      child: Consumer<PlaylistContentNotifier>(
+                        builder: (context, notifier, child) {
+                          return Slider(
+                            value: notifier.volume,
+                            min: 0,
+                            max: 100,
+                            onChanged: (value) {
+                              notifier.setVolume(value);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                  if (!Platform.isAndroid) return slider;
+                  return TvAdjustableSlider(
+                    vertical: true,
+                    value: playlistNotifier.volume,
+                    min: 0,
+                    max: 100,
+                    divisions: 100,
+                    onChanged: playlistNotifier.setVolume,
+                    child: slider,
+                  );
+                },
               ),
-              );
-              if (!Platform.isAndroid) return slider;
-              return TvAdjustableSlider(
-                vertical: true,
-                value: playlistNotifier.volume,
-                min: 0,
-                max: 100,
-                divisions: 100,
-                onChanged: playlistNotifier.setVolume,
-                child: slider,
-              );
-            }),
-          ),
-          const SizedBox(height: 6),
-          Consumer<PlaylistContentNotifier>(
-            builder: (context, notifier, child) {
-              return Text(
-                '${(notifier.volume).round()}',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+            ),
+            const SizedBox(height: 6),
+            Consumer<PlaylistContentNotifier>(
+              builder: (context, notifier, child) {
+                return Text(
+                  '${(notifier.volume).round()}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

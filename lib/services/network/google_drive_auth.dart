@@ -43,9 +43,9 @@ class GoogleDriveAuth {
     if (hit != null && hit.isValid) return hit.value;
     final pending = _inflight[source.id];
     if (pending != null) return pending;
-    final future = _refresh(source).whenComplete(
-      () => _inflight.remove(source.id),
-    );
+    final future = _refresh(source).whenComplete(() {
+      _inflight.remove(source.id);
+    });
     _inflight[source.id] = future;
     return future;
   }
@@ -77,7 +77,8 @@ class GoogleDriveAuth {
       // 过期后 token 端点返回 invalid_grant。给出可操作的重授权指引，
       // 而不是让用户面对一句笼统的 400 错误。
       final detail = _errorDetail(response.body);
-      final expired = detail.toLowerCase().contains('invalid_grant') ||
+      final expired =
+          detail.toLowerCase().contains('invalid_grant') ||
           detail.toLowerCase().contains('token has been expired') ||
           detail.toLowerCase().contains('revoked');
       if (expired) {
@@ -87,9 +88,7 @@ class GoogleDriveAuth {
           'tools/gdrive_auth.py 重跑一次授权即可',
         );
       }
-      throw StateError(
-        '刷新 Google Drive 授权失败（${response.statusCode}）$detail',
-      );
+      throw StateError('刷新 Google Drive 授权失败（${response.statusCode}）$detail');
     }
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map) throw StateError('Google 返回的令牌格式异常');
