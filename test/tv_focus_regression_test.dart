@@ -9,6 +9,206 @@ Widget canvas(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('wide rail locks LEFT but permits RIGHT into content and back', (
+    tester,
+  ) async {
+    final rail = FocusNode();
+    final content = FocusNode();
+    final stray = FocusNode();
+    for (final node in [rail, content, stray]) {
+      addTearDown(node.dispose);
+    }
+    await tester.pumpWidget(
+      canvas(
+        Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              width: 116,
+              height: 530,
+              child: TvNavigationRegion(
+                zone: TvNavigationZone.rail,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 90,
+                      top: 100,
+                      child: Focus(
+                        focusNode: rail,
+                        child: const SizedBox(width: 20, height: 40),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 116,
+              top: 0,
+              width: 684,
+              height: 530,
+              child: TvNavigationRegion(
+                zone: TvNavigationZone.content,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 84,
+                      top: 100,
+                      child: Focus(
+                        focusNode: content,
+                        child: const SizedBox(width: 40, height: 40),
+                      ),
+                    ),
+                    Positioned(
+                      left: -106,
+                      top: 100,
+                      child: Focus(
+                        focusNode: stray,
+                        child: const SizedBox(width: 20, height: 40),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    rail.requestFocus();
+    await tester.pump();
+    expect(
+      TvFocusController.instance.moveFocus(
+        TraversalDirection.left,
+        rail,
+        lockZone: true,
+      ),
+      isFalse,
+    );
+    await tester.pump();
+    expect(rail.hasPrimaryFocus, isTrue);
+    expect(
+      TvFocusController.instance.moveFocus(
+        TraversalDirection.right,
+        rail,
+        lockZone: true,
+      ),
+      isTrue,
+    );
+    await tester.pump();
+    expect(content.hasPrimaryFocus, isTrue);
+    expect(
+      TvFocusController.instance.moveFocus(
+        TraversalDirection.left,
+        content,
+        lockZone: true,
+      ),
+      isTrue,
+    );
+    await tester.pump();
+    expect(rail.hasPrimaryFocus, isTrue);
+    expect(TvFocusController.isValidFocus(stray), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('LEFT never selects a wholly offscreen horizontal candidate', (
+    tester,
+  ) async {
+    final visible = FocusNode(debugLabel: 'visible');
+    final outside = FocusNode(debugLabel: 'outside');
+    addTearDown(visible.dispose);
+    addTearDown(outside.dispose);
+    await tester.pumpWidget(
+      canvas(
+        Stack(
+          children: [
+            Positioned(
+              left: 100,
+              top: 100,
+              child: Focus(
+                focusNode: visible,
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+            Positioned(
+              left: -50,
+              top: 100,
+              child: Focus(
+                focusNode: outside,
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    visible.requestFocus();
+    await tester.pump();
+    expect(
+      TvFocusController.instance.moveFocus(
+        TraversalDirection.left,
+        visible,
+        lockZone: true,
+      ),
+      isFalse,
+    );
+    await tester.pump();
+    expect(visible.hasPrimaryFocus, isTrue);
+    outside.requestFocus();
+    await tester.pump();
+    expect(TvFocusController.isValidFocus(outside), isFalse);
+    TvFocusController.instance.restoreFocusNow();
+    await tester.pump();
+    expect(visible.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('bottom bar LEFT boundary stays in its own row', (tester) async {
+    final bottom = FocusNode();
+    final upperLeft = FocusNode();
+    addTearDown(bottom.dispose);
+    addTearDown(upperLeft.dispose);
+    await tester.pumpWidget(
+      canvas(
+        Stack(
+          children: [
+            Positioned(
+              left: 100,
+              top: 560,
+              child: Focus(
+                focusNode: bottom,
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+            Positioned(
+              left: 10,
+              top: 500,
+              child: Focus(
+                focusNode: upperLeft,
+                child: const SizedBox(width: 40, height: 40),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    bottom.requestFocus();
+    await tester.pump();
+    expect(
+      TvFocusController.instance.moveFocus(
+        TraversalDirection.left,
+        bottom,
+        lockZone: true,
+      ),
+      isFalse,
+    );
+    await tester.pump();
+    expect(bottom.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('single-line input keeps horizontal editing and exits vertically', (
     tester,
   ) async {

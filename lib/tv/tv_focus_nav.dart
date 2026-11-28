@@ -112,8 +112,23 @@ class _FocusCandidate {
 }
 
 /// 屏幕上的导航区域。rail / content 同属上层（左右并排），bottomBar 是下层。
-/// 上下键采用「同区优先、边界溢出」，左右键允许自由跨区。
-enum _NavZone { rail, content, bottomBar }
+/// 上下键同区优先；左右键只在侧栏与内容之间跨区，底栏保持本行。
+enum TvNavigationZone { rail, content, bottomBar }
+
+/// Identifies actual layout regions independently of their scaled pixel width.
+class TvNavigationRegion extends InheritedWidget {
+  const TvNavigationRegion({
+    required this.zone,
+    required super.child,
+    super.key,
+  });
+
+  final TvNavigationZone zone;
+
+  @override
+  bool updateShouldNotify(TvNavigationRegion oldWidget) =>
+      zone != oldWidget.zone;
+}
 
 /// 设置滑块注册项：TvAdjustableSlider 把自己的 FocusNode 与方向键处理函数
 /// 登记进来。TvDirectionalFocusAction 是每次方向键必然触发的唯一入口，
@@ -314,6 +329,7 @@ class TvFocusController {
     if (context == null || !context.mounted) return false;
     final rect = rectOf(focus);
     if (rect == null) return false;
+    if (!_isHorizontallyVisible(focus, rect, screenSize())) return false;
     return !isPageContainerLike(rect, screenSize());
   }
 
@@ -342,10 +358,36 @@ class TvFocusController {
   /// 屏幕区域划分（用于上下方向的「同区优先、边界溢出」）。侧栏在最左
   /// ~77px，底部播放控制栏在最下 ~58px，主内容区就是红线画的那块。
   /// 用控件中心点归类；中心点落在底部栏时优先判为 bottomBar。
-  static _NavZone zoneOf(Offset center, Size screen) {
-    if (center.dy >= screen.height - 62) return _NavZone.bottomBar;
-    if (center.dx <= 80) return _NavZone.rail;
-    return _NavZone.content;
+  static TvNavigationZone zoneOf(Offset center, Size screen) {
+    if (center.dy >= screen.height - 62) return TvNavigationZone.bottomBar;
+    if (center.dx <= 80) return TvNavigationZone.rail;
+    return TvNavigationZone.content;
+  }
+
+  static TvNavigationZone _zoneOfNode(FocusNode node, Rect rect, Size screen) {
+    return node.context
+            ?.findAncestorWidgetOfExactType<TvNavigationRegion>()
+            ?.zone ??
+        zoneOf(rect.center, screen);
+  }
+
+  static bool _isHorizontallyVisible(FocusNode node, Rect rect, Size screen) {
+    var left = 0.0;
+    var right = screen.width;
+    node.context?.visitAncestorElements((element) {
+      if (element.widget is! TvNavigationRegion) return true;
+      final render = element.findRenderObject();
+      if (render is RenderBox && render.attached && render.hasSize) {
+        final bounds = MatrixUtils.transformRect(
+          render.getTransformTo(null),
+          Offset.zero & render.size,
+        );
+        left = math.max(left, bounds.left);
+        right = math.min(right, bounds.right);
+      }
+      return false;
+    });
+    return rect.center.dx >= left && rect.center.dx <= right;
   }
 
   /// 同步保证「当前焦点一定是一个可见控件」。
@@ -521,29 +563,43 @@ class TvFocusController {
     //  * 第二轮仅当同区域在该方向上确实没有候选时，才允许沿垂直方向
     //    溢出到相邻层，恢复遥控器应有的直觉（v1.6.1 硬锁区把区域间的
     //    自然往返也封死了，实测只能靠左右键绕行）。
-    //  * 左右键不锁区（zone == null），保证从侧栏按 RIGHT 能进主内容区。
-    final _NavZone? zone = lockZone && vertical ? zoneOf(cur, screen) : null;
+    //  * 左右键只允许 rail RIGHT / content LEFT 跨区，底栏左右保持本栏。
+    final TvNavigationZone? zone = lockZone
+        ? _zoneOfNode(current, currentRect, screen)
+        : null;
 
     // rail / content 同属上层（左右并排），bottomBar 是下层。垂直溢出只
     // 允许 上层 --DOWN--> 下层、下层 --UP--> 上层；rail <-> content 是
     // 左右关系，上下键禁止互跨，否则会重现「按 DOWN 跳到左侧栏」的回归。
-    bool overflowAllowed(_NavZone candidateZone) {
+    bool overflowAllowed(TvNavigationZone candidateZone) {
       if (zone == null) return true;
       if (direction == TraversalDirection.down) {
-        return zone != _NavZone.bottomBar &&
-            candidateZone == _NavZone.bottomBar;
+        return zone != TvNavigationZone.bottomBar &&
+            candidateZone == TvNavigationZone.bottomBar;
       }
       if (direction == TraversalDirection.up) {
-        return zone == _NavZone.bottomBar &&
-            candidateZone != _NavZone.bottomBar;
+        return zone == TvNavigationZone.bottomBar &&
+            candidateZone != TvNavigationZone.bottomBar;
       }
-      return true;
+      if (zone == TvNavigationZone.bottomBar) return false;
+      return (direction == TraversalDirection.left &&
+              zone == TvNavigationZone.content &&
+              candidateZone == TvNavigationZone.rail) ||
+          (direction == TraversalDirection.right &&
+              zone == TvNavigationZone.rail &&
+              candidateZone == TvNavigationZone.content);
     }
 
     // 抽屉 / 对话框 / 弹出菜单打开时把焦点锁在该浮层内部；主界面则允许
     // 跨越左侧栏、内容区、底部播放栏等不同的 FocusScope —— 早期版本用
     // enclosingScope 硬隔离，导致「红圈 / 绿圈像两个图层、焦点互相过不去」。
     final activeLayer = _activeModalLayer(current, candidates);
+    if (activeLayer == null &&
+        lockZone &&
+        zone == TvNavigationZone.rail &&
+        direction == TraversalDirection.left) {
+      return false;
+    }
 
     // 播放页有自己的页面级方向键接管（stepWithinScopedRow）：上下键必须
     // 保持在控制栏那一行。v1.7.0 的边界溢出会把焦点带离控制栏、甚至落到
@@ -572,7 +628,10 @@ class TvFocusController {
       // 栏内控件中心 y 只差几像素，否则「下一首」按 UP 会横跳到 mini
       // 封面，mini 封面按 UP 又因为在同栏内找不到更上方的候选而出不去
       // （v1.7.0 MuMu 实测）。直接让第一轮落空，走边界溢出回主界面。
-      if (sameZoneOnly && zone == _NavZone.bottomBar && vertical) {
+      if (sameZoneOnly &&
+          activeLayer == null &&
+          zone == TvNavigationZone.bottomBar &&
+          vertical) {
         return null;
       }
       _FocusCandidate? localBest;
@@ -580,8 +639,15 @@ class TvFocusController {
 
       for (final candidate in candidates) {
         if (candidate.node == current || candidate.node == exclude) continue;
-        if (zone != null) {
-          final candidateZone = zoneOf(candidate.rect.center, screen);
+        if (!_isHorizontallyVisible(candidate.node, candidate.rect, screen)) {
+          continue;
+        }
+        if (zone != null && activeLayer == null) {
+          final candidateZone = _zoneOfNode(
+            candidate.node,
+            candidate.rect,
+            screen,
+          );
           final same = candidateZone == zone;
           if (sameZoneOnly) {
             if (!same) continue;
@@ -772,7 +838,10 @@ class TvFocusController {
         continue;
       }
       final rect = rectOf(child);
-      if (rect != null && child.canRequestFocus && !child.skipTraversal) {
+      if (rect != null &&
+          child.canRequestFocus &&
+          !child.skipTraversal &&
+          _isHorizontallyVisible(child, rect, screenSize())) {
         out.add(_FocusCandidate(child, rect));
       }
       _collect(child, out, depth + 1);
@@ -829,10 +898,12 @@ class TvFocusNavigatorObserver extends NavigatorObserver {
   // canPop:false 空操作：maybePop() 被 PopScope 拦截时会返回 true 却不触发
   // didPop，只有本计数增加才说明对话框 / 播放页真的出栈了。
   static int popCount = 0;
+  static int navigationRevision = 0;
   static Route<dynamic>? currentRoute;
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    navigationRevision++;
     TvOverlayRegistry.instance.closeAll();
     currentRoute = route;
     TvFocusController.instance.scheduleFocusForRoute(route);
@@ -840,6 +911,7 @@ class TvFocusNavigatorObserver extends NavigatorObserver {
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    navigationRevision++;
     currentRoute = previousRoute;
     popCount++;
     if (previousRoute != null) {
@@ -851,7 +923,14 @@ class TvFocusNavigatorObserver extends NavigatorObserver {
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    navigationRevision++;
     if (currentRoute == oldRoute) currentRoute = newRoute;
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    navigationRevision++;
+    if (currentRoute == route) currentRoute = previousRoute;
   }
 }
 

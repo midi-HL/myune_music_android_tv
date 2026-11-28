@@ -5,6 +5,32 @@ class NavigationNotifier extends ChangeNotifier {
   String get currentRoute => _routeHistory.last;
 
   bool get canPop => _routeHistory.length > 1;
+  int _revision = 0;
+  int get revision => _revision;
+  bool Function()? _menuFocusHandler;
+  VoidCallback? _rootResetHandler;
+
+  void registerMenuFocusHandler(
+    bool Function() handler, {
+    VoidCallback? resetRoot,
+  }) {
+    _menuFocusHandler = handler;
+    _rootResetHandler = resetRoot;
+  }
+
+  void unregisterMenuFocusHandler(bool Function() handler) {
+    if (identical(_menuFocusHandler, handler)) {
+      _menuFocusHandler = null;
+      _rootResetHandler = null;
+    }
+  }
+
+  bool returnToMenu() => _menuFocusHandler?.call() ?? false;
+
+  void returnToRoot() {
+    _rootResetHandler?.call();
+    navigateTo('/playlist');
+  }
 
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -12,6 +38,7 @@ class NavigationNotifier extends ChangeNotifier {
     if (currentRoute == routeName) return;
     _routeHistory.clear();
     _routeHistory.add(routeName);
+    _revision++;
     notifyListeners();
     navigatorKey.currentState?.pushNamedAndRemoveUntil(
       routeName,
@@ -22,6 +49,7 @@ class NavigationNotifier extends ChangeNotifier {
   void pushRoute(String routeName) {
     if (currentRoute == routeName) return;
     _routeHistory.add(routeName);
+    _revision++;
     notifyListeners();
     navigatorKey.currentState?.pushNamedAndRemoveUntil(
       routeName,
@@ -32,6 +60,7 @@ class NavigationNotifier extends ChangeNotifier {
   void popRoute() {
     if (canPop) {
       _routeHistory.removeLast();
+      _revision++;
       notifyListeners();
       navigatorKey.currentState?.pushNamedAndRemoveUntil(
         currentRoute,

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../layout/navigation_notifier.dart';
 import 'package:provider/provider.dart';
 import 'package:silky_scroll/silky_scroll.dart';
 import '../../theme/scroll_config.dart';
@@ -11,6 +10,8 @@ import '../../services/pinyin_cache.dart';
 import '../playlist/playlist_models.dart';
 import '../setting/settings_provider.dart';
 import '../../widgets/custom_background_layer.dart';
+import '../../tv/tv_navigation.dart';
+import '../../tv/tv_focus_nav.dart';
 
 class AlbumList extends StatefulWidget {
   const AlbumList({super.key});
@@ -23,9 +24,33 @@ class _AlbumListState extends State<AlbumList> {
   late final ScrollController _scrollController = ScrollController();
   double _savedScrollOffset = 0.0;
   bool _prevShowAlbumDetail = false;
+  late final bool Function() _backHandler;
+
+  @override
+  void initState() {
+    super.initState();
+    _backHandler = () {
+      if (!mounted) return false;
+      final notifier = context.read<PlaylistContentNotifier>();
+      if (notifier.currentDetailViewContext == DetailViewContext.album) {
+        _closeAlbumDetail();
+        return true;
+      }
+      if (_isSearching) {
+        setState(() {
+          _isSearching = false;
+          _searchKeyword = '';
+        });
+        return true;
+      }
+      return false;
+    };
+    TvBackHandler.registerPageHandler('/albums', _backHandler);
+  }
 
   @override
   void dispose() {
+    TvBackHandler.unregisterPageHandler('/albums', _backHandler);
     _scrollController.dispose();
     super.dispose();
   }
@@ -38,16 +63,13 @@ class _AlbumListState extends State<AlbumList> {
 
   void _closeAlbumDetail() {
     final notifier = context.read<PlaylistContentNotifier>();
-    final navNotifier = context.read<NavigationNotifier>();
 
     if (notifier.isSearching) {
       notifier.stopSearch();
     }
     notifier.clearActiveDetailView();
 
-    if (navNotifier.canPop) {
-      navNotifier.popRoute();
-    }
+    TvFocusController.instance.scheduleRestoreFocus();
   }
 
   List<String> _getSortedAlbums(Map<String, List<Song>> albums) {

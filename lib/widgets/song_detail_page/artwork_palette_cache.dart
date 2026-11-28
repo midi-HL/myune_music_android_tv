@@ -57,13 +57,13 @@ class ArtworkPaletteCache {
         return hsl
             .withLightness(
               request.isDarkTheme
-                  ? hsl.lightness.clamp(0.08, 0.18)
+                  ? hsl.lightness.clamp(0.22, 0.34)
                   : hsl.lightness.clamp(0.35, 0.55),
             )
             .withSaturation(
               request.isDarkTheme
-                  ? hsl.saturation.clamp(0.18, 0.35)
-                  : hsl.saturation.clamp(0.18, 0.38),
+                  ? hsl.saturation.clamp(0.32, 0.58)
+                  : hsl.saturation.clamp(0.28, 0.50),
             )
             .toColor();
       }).toList();

@@ -18,6 +18,10 @@ class TvBackHandler {
 
   static DateTime? _lastHandled;
   static bool _handling = false;
+  static DateTime? _exitRequestedAt;
+  static NavigatorState? _exitNavigator;
+  static int? _exitNavigationRevision;
+  static int? _exitRootRouteRevision;
   static final Map<String, bool Function()> _pageHandlers = {};
 
   static void registerPageHandler(String route, bool Function() handler) {
@@ -62,13 +66,13 @@ class TvBackHandler {
     }
     _lastHandled = now;
     _handling = true;
+    var reachedRoot = false;
     try {
       // 音量竖条等 OverlayEntry 不是 Navigator route，返回键先关它们。
       if (TvOverlayRegistry.instance.closeTop()) return;
 
       final navigator = tvRootNavigatorKey.currentState;
       if (navigator == null) {
-        await SystemNavigator.pop();
         return;
       }
       // 抽屉上方的确认对话框必须先关闭，避免先关掉其背后的抽屉。
@@ -102,9 +106,37 @@ class TvBackHandler {
         return;
       }
 
-      // 已在主界面：按 Android TV 惯例返回电视桌面。
-      await SystemNavigator.pop();
+      if (navigation.returnToMenu()) return;
+      if (navigation.currentRoute != '/playlist') {
+        navigation.returnToRoot();
+        TvFocusController.instance.scheduleRestoreFocus();
+        return;
+      }
+
+      reachedRoot = true;
+      final requestedAt = _exitRequestedAt;
+      if (identical(_exitNavigator, navigator) &&
+          _exitNavigationRevision == navigation.revision &&
+          _exitRootRouteRevision ==
+              TvFocusNavigatorObserver.navigationRevision &&
+          requestedAt != null &&
+          now.difference(requestedAt) < const Duration(seconds: 2)) {
+        _exitRequestedAt = null;
+        await SystemNavigator.pop();
+      } else {
+        _exitNavigator = navigator;
+        _exitNavigationRevision = navigation.revision;
+        _exitRootRouteRevision = TvFocusNavigatorObserver.navigationRevision;
+        _exitRequestedAt = now;
+        ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(
+          const SnackBar(
+            content: Text('再按一次返回退出'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
     } finally {
+      if (!reachedRoot) _exitRequestedAt = null;
       _handling = false;
     }
   }

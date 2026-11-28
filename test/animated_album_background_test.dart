@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myune_music/widgets/song_detail_page/animated_album_background.dart';
+import 'package:myune_music/widgets/song_detail_page/artwork_palette_cache.dart';
 
 const _colors = [
   Color(0xFFDC5078),
@@ -13,59 +14,75 @@ const _colors = [
   Color(0xFF78C896),
 ];
 
-Future<Uint8List> _pixels(WidgetTester tester, [Size? size]) async {
-  ui.Picture? picture;
-  final ui.Image image;
-  if (size == null) {
-    final boundary = tester.renderObject<RenderRepaintBoundary>(
-      find.descendant(
-        of: find.byType(AnimatedAlbumBackground),
-        matching: find.byType(RepaintBoundary),
-      ),
-    );
-    image = (await tester.runAsync(() => boundary.toImage()))!;
-  } else {
-    final paint = tester.widget<CustomPaint>(
-      find.descendant(
-        of: find.byType(AnimatedAlbumBackground),
-        matching: find.byType(CustomPaint),
-      ),
-    );
-    final recorder = ui.PictureRecorder();
-    paint.painter!.paint(Canvas(recorder), size);
-    final recordedPicture = recorder.endRecording();
-    picture = recordedPicture;
-    image = (await tester.runAsync(
-      () => recordedPicture.toImage(size.width.toInt(), size.height.toInt()),
-    ))!;
-  }
+Future<Uint8List> _pixels(WidgetTester tester) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(AnimatedAlbumBackground.compositeKey),
+  );
+  final image = (await tester.runAsync(() => boundary.toImage()))!;
   final data = (await tester.runAsync(
     () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
   ))!;
   final pixels = Uint8List.fromList(data.buffer.asUint8List());
   image.dispose();
-  picture?.dispose();
   return pixels;
+}
+
+Future<Uint8List> _artwork(WidgetTester tester) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  const size = Size(96, 96);
+  for (var i = 0; i < _colors.length; i++) {
+    canvas.drawRect(
+      Rect.fromLTWH((i % 2) * 48, (i ~/ 2) * 48, 48, 48),
+      Paint()..color = _colors[i],
+    );
+  }
+  final picture = recorder.endRecording();
+  final image = (await tester.runAsync(
+    () => picture.toImage(size.width.toInt(), size.height.toInt()),
+  ))!;
+  final data = (await tester.runAsync(
+    () => image.toByteData(format: ui.ImageByteFormat.png),
+  ))!;
+  final bytes = Uint8List.fromList(data.buffer.asUint8List());
+  image.dispose();
+  picture.dispose();
+  return bytes;
+}
+
+Future<void> _decodeArtwork(WidgetTester tester, Uint8List artwork) async {
+  await tester.runAsync(
+    () =>
+        precacheImage(MemoryImage(artwork), tester.element(find.byType(Image))),
+  );
+  await tester.pump();
 }
 
 Widget _background(
   Animation<double> animation, {
   bool dark = false,
   List<Color> colors = _colors,
+  Uint8List? artwork,
+  Size size = const Size(320, 180),
+  Color? surface,
 }) {
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: SizedBox(
-      width: 320,
-      height: 180,
-      child: AnimatedAlbumBackground(
-        animation: animation,
-        colors: colors,
-        // A translucent input still needs an opaque underpaint.
-        backgroundColor: dark
-            ? const Color(0x80121620)
-            : const Color(0x80E6E2E8),
-        isDarkTheme: dark,
+  return Center(
+    child: Directionality(
+      textDirection: TextDirection.ltr,
+      child: SizedBox(
+        width: size.width,
+        height: size.height,
+        child: AnimatedAlbumBackground(
+          animation: animation,
+          colors: colors,
+          // A translucent input still needs an opaque underpaint.
+          backgroundColor:
+              surface ??
+              (dark ? const Color(0x80121620) : const Color(0x80E6E2E8)),
+          isDarkTheme: dark,
+          artwork: artwork,
+          textureBlurSigma: 16,
+        ),
       ),
     ),
   );
@@ -94,13 +111,17 @@ void main() {
     ) async {
       final controller = AnimationController(vsync: tester);
       addTearDown(controller.dispose);
-      await tester.pumpWidget(_background(controller, dark: dark));
+      final artwork = await _artwork(tester);
 
       for (final size in [const Size(320, 180), const Size(96, 240)]) {
+        await tester.pumpWidget(
+          _background(controller, dark: dark, artwork: artwork, size: size),
+        );
+        await _decodeArtwork(tester, artwork);
         for (final phase in [0.0, 0.125, 0.25, 0.5, 0.75, 0.999]) {
           controller.value = phase;
           await tester.pump();
-          final pixels = await _pixels(tester, size);
+          final pixels = await _pixels(tester);
           final minima = [255, 255, 255, 255];
           var maxAlpha = 0;
           for (var offset = 0; offset < pixels.length; offset += 4) {
@@ -131,17 +152,20 @@ void main() {
   ) async {
     final controller = AnimationController(vsync: tester);
     addTearDown(controller.dispose);
-    await tester.pumpWidget(_background(controller));
-    const size = Size(160, 90);
-    final first = await _pixels(tester, size);
+    final artwork = await _artwork(tester);
+    await tester.pumpWidget(
+      _background(controller, artwork: artwork, size: const Size(160, 90)),
+    );
+    await _decodeArtwork(tester, artwork);
+    final first = await _pixels(tester);
     controller.value = 0.25;
     await tester.pump();
-    final moved = await _pixels(tester, size);
+    final moved = await _pixels(tester);
     expect(moved, isNot(orderedEquals(first)));
 
     controller.value = 1;
     await tester.pump();
-    final last = await _pixels(tester, size);
+    final last = await _pixels(tester);
     var maxDifference = 0;
     for (var i = 0; i < first.length; i++) {
       final difference = (first[i] - last[i]).abs();
@@ -159,6 +183,7 @@ void main() {
     );
     addTearDown(controller.dispose);
     final foreground = _ForegroundPainter();
+    final artwork = await _artwork(tester);
     var foregroundBuilds = 0;
     await tester.pumpWidget(
       Directionality(
@@ -171,6 +196,7 @@ void main() {
               colors: _colors,
               backgroundColor: Colors.white,
               isDarkTheme: false,
+              artwork: artwork,
             ),
             Builder(
               builder: (_) {
@@ -182,8 +208,17 @@ void main() {
         ),
       ),
     );
+    await _decodeArtwork(tester, artwork);
     final initialPaints = foreground.paints;
     final initialPixels = await _pixels(tester);
+    final texture = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(AnimatedAlbumBackground.textureKey),
+    );
+    final colourField = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(AnimatedAlbumBackground.colorFieldKey),
+    );
+    texture.debugResetMetrics();
+    colourField.debugResetMetrics();
     controller.repeat();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -192,11 +227,75 @@ void main() {
     expect(await _pixels(tester), isNot(orderedEquals(initialPixels)));
     expect(foregroundBuilds, 1);
     expect(foreground.paints, initialPaints);
-    expect(find.byType(ImageFiltered), findsNothing);
+    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(
+      texture.debugSymmetricPaintCount + texture.debugAsymmetricPaintCount,
+      0,
+    );
+    expect(
+      colourField.debugSymmetricPaintCount +
+          colourField.debugAsymmetricPaintCount,
+      greaterThan(0),
+    );
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.byType(AnimatedBuilder), findsNothing);
     controller.stop();
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'composite keeps album colour and foreground contrast (dark: $dark)',
+      (tester) async {
+        final artwork = await _artwork(tester);
+        final cache = ArtworkPaletteCache(extract: (_) async => _colors);
+        addTearDown(cache.dispose);
+        await cache.update(
+          songPath: '/cover',
+          artwork: artwork,
+          isDarkTheme: dark,
+        );
+        await tester.pumpWidget(
+          _background(
+            const AlwaysStoppedAnimation(0.25),
+            dark: dark,
+            colors: cache.colors!,
+            artwork: artwork,
+            surface: dark ? const Color(0xFF121620) : const Color(0xFFE6E2E8),
+          ),
+        );
+        await _decodeArtwork(tester, artwork);
+        final pixels = await _pixels(tester);
+        var totalSaturation = 0.0;
+        var totalLightness = 0.0;
+        var minimumContrast = double.infinity;
+        final foreground = dark ? Colors.white : const Color(0xFF16141C);
+        final foregroundLuminance = foreground.computeLuminance();
+        final count = pixels.length ~/ 4;
+        for (var offset = 0; offset < pixels.length; offset += 4) {
+          final color = Color.fromARGB(
+            pixels[offset + 3],
+            pixels[offset],
+            pixels[offset + 1],
+            pixels[offset + 2],
+          );
+          final hsl = HSLColor.fromColor(color);
+          totalSaturation += hsl.saturation;
+          totalLightness += hsl.lightness;
+          final luminance = color.computeLuminance();
+          final contrast = dark
+              ? (foregroundLuminance + 0.05) / (luminance + 0.05)
+              : (luminance + 0.05) / (foregroundLuminance + 0.05);
+          if (contrast < minimumContrast) minimumContrast = contrast;
+        }
+        expect(totalSaturation / count, greaterThan(dark ? 0.15 : 0.06));
+        expect(
+          totalLightness / count,
+          dark ? inInclusiveRange(0.12, 0.32) : inInclusiveRange(0.6, 0.86),
+        );
+        expect(minimumContrast, greaterThanOrEqualTo(4.5));
+      },
+    );
+  }
 
   testWidgets('new album colours and theme repaint at a stopped phase', (
     tester,

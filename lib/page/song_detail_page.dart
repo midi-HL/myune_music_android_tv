@@ -193,11 +193,8 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
                 colors: _getBackgroundColors(isDarkTheme),
                 backgroundColor: Theme.of(context).colorScheme.surface,
                 isDarkTheme: isDarkTheme,
-              ),
-              Container(
-                color: Theme.of(context).colorScheme.surface.withValues(
-                  alpha: isDarkTheme ? 0.4 : 0.6,
-                ),
+                artwork: currentSong!.albumArt!,
+                textureBlurSigma: 40 / UiScaleScope.of(context).clamp(0.5, 1.5),
               ),
               if (child != null) child,
             ],

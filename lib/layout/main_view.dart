@@ -17,6 +17,7 @@ import '../page/setting/settings_provider.dart';
 import '../widgets/custom_background_layer.dart';
 import '../tv/tv_device.dart';
 import '../tv/tv_focus_nav.dart';
+import '../tv/tv_navigation.dart';
 import 'navigation_notifier.dart';
 
 class PageEntry {
@@ -48,6 +49,63 @@ class _MainViewState extends State<MainView> {
   final int _tappedIndex = -1;
 
   late final List<PageEntry> _entries;
+  final Map<String, FocusNode> _railFocusNodes = {};
+  NavigationNotifier? _navigation;
+  late final bool Function() _menuFocusHandler = _returnToMenu;
+  late final bool Function() _artistBackHandler = _closeArtistDetail;
+
+  bool _returnToMenu() {
+    final node = _railFocusNodes[_navigation?.currentRoute];
+    if (node == null || !node.canRequestFocus || node.context == null) {
+      return false;
+    }
+    if (node.hasFocus) return false;
+    node.requestFocus();
+    Scrollable.ensureVisible(
+      node.context!,
+      alignment: 0.5,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+    return true;
+  }
+
+  bool _closeArtistDetail() {
+    if (!mounted) return false;
+    final playlist = context.read<PlaylistContentNotifier>();
+    if (playlist.currentDetailViewContext != DetailViewContext.artist) {
+      return false;
+    }
+    playlist.clearActiveDetailView();
+    if (_navigation?.canPop ?? false) _navigation!.popRoute();
+    TvFocusController.instance.scheduleRestoreFocus();
+    return true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final navigation = context.read<NavigationNotifier>();
+    if (!identical(_navigation, navigation)) {
+      _navigation?.unregisterMenuFocusHandler(_menuFocusHandler);
+      _navigation = navigation;
+      navigation.registerMenuFocusHandler(
+        _menuFocusHandler,
+        resetRoot: () =>
+            context.read<PlaylistContentNotifier>().clearActiveDetailView(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _navigation?.unregisterMenuFocusHandler(_menuFocusHandler);
+    TvBackHandler.unregisterPageHandler('/artists', _artistBackHandler);
+    for (final node in _railFocusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
 
   final TextStyle _mainViewTextStyle = const TextStyle(
     fontSize: 13,
@@ -57,6 +115,7 @@ class _MainViewState extends State<MainView> {
   @override
   void initState() {
     super.initState();
+    TvBackHandler.registerPageHandler('/artists', _artistBackHandler);
 
     _entries = [
       PageEntry(
@@ -209,6 +268,7 @@ class _MainViewState extends State<MainView> {
                 children: <Widget>[
                   for (int i = 0; i < entries.length; i++)
                     Padding(
+                      key: ValueKey(entries[i].routeName),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 4,
@@ -218,6 +278,12 @@ class _MainViewState extends State<MainView> {
                         selected: i == currentIndex,
                         showLabel: showLabels,
                         autofocus: i == 0,
+                        focusNode: _railFocusNodes.putIfAbsent(
+                          entries[i].routeName,
+                          () => FocusNode(
+                            debugLabel: 'tv-rail-${entries[i].routeName}',
+                          ),
+                        ),
                         onSelect: () => onSelect(i),
                       ),
                     ),
@@ -276,33 +342,36 @@ class _MainViewState extends State<MainView> {
       return Semantics(
         container: true,
         explicitChildNodes: true,
-        child: Navigator(
-          key: navigationNotifier.navigatorKey,
-          onGenerateRoute: (routeSettings) {
-            final entry = visibleEntries.firstWhere(
-              (e) => e.routeName == routeSettings.name,
-              orElse: () => visibleEntries.first,
-            );
-            return PageRouteBuilder(
-              pageBuilder: (context, _, __) => entry.page,
-              transitionDuration: instant
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              reverseTransitionDuration: instant
-                  ? Duration.zero
-                  : const Duration(milliseconds: 150),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    if (instant) return child;
-                    final curved = CurvedAnimation(
-                      parent: animation,
-                      curve: Curves.easeInOut,
-                      reverseCurve: Curves.easeInOut,
-                    );
-                    return FadeTransition(opacity: curved, child: child);
-                  },
-            );
-          },
+        child: TvNavigationRegion(
+          zone: TvNavigationZone.content,
+          child: Navigator(
+            key: navigationNotifier.navigatorKey,
+            onGenerateRoute: (routeSettings) {
+              final entry = visibleEntries.firstWhere(
+                (e) => e.routeName == routeSettings.name,
+                orElse: () => visibleEntries.first,
+              );
+              return PageRouteBuilder(
+                pageBuilder: (context, _, __) => entry.page,
+                transitionDuration: instant
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                reverseTransitionDuration: instant
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                transitionsBuilder:
+                    (context, animation, secondaryAnimation, child) {
+                      if (instant) return child;
+                      final curved = CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeInOut,
+                        reverseCurve: Curves.easeInOut,
+                      );
+                      return FadeTransition(opacity: curved, child: child);
+                    },
+              );
+            },
+          ),
         ),
       );
     }
@@ -369,33 +438,36 @@ class AndroidRailButton extends StatelessWidget {
   final FocusNode? focusNode;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      onTap: onSelect,
-      child: TvFocusHighlight(
-        autofocus: autofocus,
-        focusNode: focusNode,
-        debugLabel: 'tv-rail-${entry.routeName}',
-        onActivate: onSelect,
-        builder: (context, focused) => Semantics(
-          container: true,
-          button: true,
-          label: entry.label,
-          selected: selected,
-          focusable: true,
-          focused: focused,
-          onTap: onSelect,
-          excludeSemantics: true,
-          child: Tooltip(
-            message: entry.label,
-            child: _TvRailItem(
-              entry: entry,
-              selected: selected,
-              focused: focused,
-              showLabel: showLabel,
+  Widget build(BuildContext context) => TvNavigationRegion(
+    zone: TvNavigationZone.rail,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onSelect,
+        child: TvFocusHighlight(
+          autofocus: autofocus,
+          focusNode: focusNode,
+          debugLabel: 'tv-rail-${entry.routeName}',
+          onActivate: onSelect,
+          builder: (context, focused) => Semantics(
+            container: true,
+            button: true,
+            label: entry.label,
+            selected: selected,
+            focusable: true,
+            focused: focused,
+            onTap: onSelect,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: entry.label,
+              child: _TvRailItem(
+                entry: entry,
+                selected: selected,
+                focused: focused,
+                showLabel: showLabel,
+              ),
             ),
           ),
         ),

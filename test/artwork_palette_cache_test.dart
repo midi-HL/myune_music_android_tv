@@ -88,7 +88,15 @@ void main() {
       );
       expect(
         HSLColor.fromColor(dark).lightness,
-        inInclusiveRange(0.076, 0.184),
+        inInclusiveRange(0.216, 0.344),
+      );
+      expect(
+        HSLColor.fromColor(light).saturation,
+        inInclusiveRange(0.276, 0.504),
+      );
+      expect(
+        HSLColor.fromColor(dark).saturation,
+        inInclusiveRange(0.316, 0.584),
       );
 
       final lightAgain = update('/A', artworkA)!;

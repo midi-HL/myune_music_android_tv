@@ -12,7 +12,7 @@ class TvAppInfo {
 
   /// 本 TV 改版的版本号。
   /// 与 pubspec.yaml 的版本名称一致，Release tag 为 `vX.Y.Z`。
-  static const String version = '1.7.1';
+  static const String version = '1.7.2';
 
   /// 本 TV 改版开源仓库：关于页、Issue、检查更新全部指向这里。
   static const String repoOwner = 'midi-HL';

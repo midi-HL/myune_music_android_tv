@@ -11,6 +11,10 @@ const Curve kLyricBlurTransitionCurve = Curves.easeOutCubic;
 
 const double _kSigmaGridPerUnit = 20.0;
 
+// Keep the complete ascent/descent inside the paragraph before TV scaling.
+// MiSans itself uses 1.326em; keep extra leading for scaled raster rounding.
+const double _kLyricLineHeight = 1.5;
+
 double quantizeLyricBlurSigma(double sigma) =>
     (sigma * _kSigmaGridPerUnit).roundToDouble() / _kSigmaGridPerUnit;
 
@@ -24,7 +28,8 @@ TextStyle buildLyricTextStyle({
   if (radius > 0.0) {
     return TextStyle(
       fontSize: fontSize,
-      height: 1.2,
+      height: _kLyricLineHeight,
+      leadingDistribution: TextLeadingDistribution.even,
       color: const Color(0x00000000),
       shadows: <Shadow>[Shadow(color: lineColor, blurRadius: radius)],
       fontWeight: fontWeight,
@@ -32,7 +37,8 @@ TextStyle buildLyricTextStyle({
   }
   return TextStyle(
     fontSize: fontSize,
-    height: 1.2,
+    height: _kLyricLineHeight,
+    leadingDistribution: TextLeadingDistribution.even,
     color: lineColor,
     fontWeight: fontWeight,
   );
