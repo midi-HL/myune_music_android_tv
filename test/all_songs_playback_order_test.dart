@@ -14,6 +14,37 @@ import 'package:myune_music/services/network/remote_media_registry.dart';
 import 'package:myune_music/services/notification_service.dart';
 import 'package:myune_music/theme/theme_provider.dart';
 
+class _DelayedSortFile implements File {
+  _DelayedSortFile(this.path, this.files);
+
+  @override
+  final String path;
+  final _DelayedSortFiles files;
+
+  @override
+  Future<DateTime> lastModified() async {
+    if (!files.started.isCompleted) {
+      files.started.complete();
+      await files.release.future;
+    }
+    return DateTime(2026, 1, path.codeUnitAt(path.length - 1));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('unexpected sort file operation: $invocation');
+}
+
+final class _DelayedSortFiles extends IOOverrides {
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  File createFile(String path) => path.startsWith('nas:sort:')
+      ? _DelayedSortFile(path, this)
+      : super.createFile(path);
+}
+
 class _TrackedPlaylistManager extends PlaylistManager {
   _TrackedPlaylistManager({
     required Future<Directory> Function() documentsDirectory,
@@ -173,8 +204,12 @@ class _Notifier extends PlaylistContentNotifier {
          playingPlaylist: playingPlaylist,
        );
 
+  bool persistPlayback = false;
+
   @override
-  Future<void> savePlaybackState() async {}
+  Future<void> savePlaybackState() async {
+    if (persistPlayback) await super.savePlaybackState();
+  }
 }
 
 void main() {
@@ -243,6 +278,165 @@ void main() {
     expect(paths(notifier.allSongs), paths(expected));
     expect(notifier.allSongsVirtualPlaylist.songFilePaths, paths(expected));
     expect(paths(notifier.allSongsVirtualPlaylist.songs!), paths(expected));
+  }
+
+  Future<void> withDelayedDetailSort(
+    Future<void> Function(Future<void> sorting) action,
+  ) async {
+    final files = _DelayedSortFiles();
+    final sorting = IOOverrides.runWithIOOverrides(
+      () => notifier.sortActiveSongList(
+        criterion: SortCriterion.dateModified,
+        descending: false,
+      ),
+      files,
+    );
+    await files.started.future;
+    try {
+      await action(sorting);
+    } finally {
+      files.release.complete();
+    }
+    await sorting;
+  }
+
+  test('returning from a detail view discards its pending sort', () async {
+    notifier.setActiveArtistView('artist');
+    await withDelayedDetailSort((_) async {
+      notifier.clearActiveDetailView();
+    });
+    expect(notifier.activeSongList, isEmpty);
+    expect(notifier.currentDetailViewContext, DetailViewContext.playlist);
+    expect(await manager.loadArtistSortOrders(), isEmpty);
+  });
+
+  test('switching to another artist discards the old detail sort', () async {
+    final other = Song(title: 'other', artist: 'other', filePath: 'nas:sort:d');
+    notifier.allSongs.add(other);
+    notifier.setActiveArtistView('artist');
+    await withDelayedDetailSort((_) async {
+      notifier.setActiveArtistView('other');
+    });
+    expect(paths(notifier.activeSongList), <String>[other.filePath]);
+    expect(await manager.loadArtistSortOrders(), isEmpty);
+  });
+
+  test('a same-name album is a different detail sort context', () async {
+    final albumSong = Song(
+      title: 'album song',
+      artist: 'other',
+      album: 'artist',
+      filePath: 'nas:sort:d',
+    );
+    notifier.allSongs.add(albumSong);
+    notifier.setActiveArtistView('artist');
+    await withDelayedDetailSort((_) async {
+      notifier.setActiveAlbumView('artist');
+    });
+    expect(paths(notifier.activeSongList), <String>[albumSong.filePath]);
+    expect(await manager.loadArtistSortOrders(), isEmpty);
+    expect(await manager.loadAlbumSortOrders(), isEmpty);
+  });
+
+  test('the later detail sort wins when the first finishes last', () async {
+    notifier.setActiveArtistView('artist');
+    await withDelayedDetailSort((_) async {
+      await notifier.sortActiveSongList(
+        criterion: SortCriterion.file,
+        descending: true,
+      );
+    });
+    expect(paths(notifier.activeSongList), paths(songs.reversed.toList()));
+    expect(
+      (await manager.loadArtistSortOrders())['artist'],
+      paths(notifier.activeSongList),
+    );
+  });
+
+  test('a pending detail sort does not resurrect a removed song', () async {
+    notifier.setActiveArtistView('artist');
+    await withDelayedDetailSort((_) async {
+      notifier.activeSongList.removeAt(1);
+    });
+    expect(paths(notifier.activeSongList), paths([songs[0], songs[2]]));
+    expect(await manager.loadArtistSortOrders(), isEmpty);
+  });
+
+  test('an older sort cannot commit while a newer sort is pending', () async {
+    notifier.setActiveArtistView('artist');
+    final firstFiles = _DelayedSortFiles();
+    final first = IOOverrides.runWithIOOverrides(
+      () => notifier.sortActiveSongList(
+        criterion: SortCriterion.dateModified,
+        descending: false,
+      ),
+      firstFiles,
+    );
+    await firstFiles.started.future;
+    final secondFiles = _DelayedSortFiles();
+    final second = IOOverrides.runWithIOOverrides(
+      () => notifier.sortActiveSongList(
+        criterion: SortCriterion.dateModified,
+        descending: true,
+      ),
+      secondFiles,
+    );
+    await secondFiles.started.future;
+    firstFiles.release.complete();
+    await first;
+    expect(await manager.loadArtistSortOrders(), isEmpty);
+    secondFiles.release.complete();
+    await second;
+    expect(paths(notifier.activeSongList), paths(songs.reversed.toList()));
+    expect(
+      (await manager.loadArtistSortOrders())['artist'],
+      paths(notifier.activeSongList),
+    );
+  });
+
+  for (final useGapless in <bool>[false, true]) {
+    test(
+      'reorder during an ordinary open aligns saved identity and NEXT (gapless=$useGapless)',
+      () async {
+        final ordinary = Playlist(
+          name: 'ordinary',
+          songs: List<Song>.from(songs),
+          songFilePaths: paths(songs),
+        );
+        notifier.playlists.add(ordinary);
+        final loaded = Completer<void>();
+        void onLoaded() {
+          if (!notifier.isLoadingSongs &&
+              notifier.currentPlaylistSongs.length == 3 &&
+              !loaded.isCompleted) {
+            loaded.complete();
+          }
+        }
+
+        notifier.addListener(onLoaded);
+        notifier.setSelectedIndex(0);
+        await loaded.future;
+        notifier.removeListener(onLoaded);
+        notifier.persistPlayback = true;
+        if (useGapless) await gapless();
+        audio.opening = Completer<void>();
+        audio.opened = Completer<void>();
+        final selecting = notifier.playSongAtIndex(1);
+        await audio.opened!.future;
+        await notifier.reorderSong(1, 0);
+        audio.opening!.complete();
+        await selecting;
+        await notifier.waitForPlaybackOperationsForTesting();
+        expect(audio.openedPaths.last, songs[1].filePath);
+        expect(notifier.currentSong?.filePath, songs[1].filePath);
+        final saved = await manager.loadPlaybackState();
+        expect(saved?.songPath, songs[1].filePath);
+        expect(saved?.songIndex, 0);
+        if (useGapless) expect(audio.replacements.last, songs[0].filePath);
+        await notifier.playNext();
+        expect(audio.openedPaths.last, songs[0].filePath);
+      },
+    );
   }
 
   test(

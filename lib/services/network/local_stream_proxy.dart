@@ -478,33 +478,102 @@ class LocalStreamProxy {
 
       int? start;
       int? end;
+      int? suffixLength;
+      var rangeSupported = false;
       final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
       if (rangeHeader != null) {
         final match = RegExp(
-          r'bytes=(\d*)-(\d*)',
+          r'^bytes=(\d*)-(\d*)$',
           caseSensitive: false,
-        ).firstMatch(rangeHeader);
+        ).firstMatch(rangeHeader.trim());
         if (match != null) {
           final from = match.group(1) ?? '';
           final to = match.group(2) ?? '';
-          if (from.isNotEmpty) start = int.tryParse(from);
-          if (to.isNotEmpty) end = int.tryParse(to);
-          // 后缀型 Range（bytes=-500）暂不支持，按从头开始处理。
+          if (from.isNotEmpty) {
+            final parsedStart = int.tryParse(from);
+            final parsedEnd = to.isEmpty ? null : int.tryParse(to);
+            if (parsedStart != null &&
+                (to.isEmpty || parsedEnd != null) &&
+                (parsedEnd == null || parsedEnd >= parsedStart)) {
+              start = parsedStart;
+              end = parsedEnd;
+              rangeSupported = true;
+            }
+          } else if (to.isNotEmpty) {
+            suffixLength = int.tryParse(to);
+            rangeSupported = suffixLength != null;
+          }
         }
       }
 
-      opened = await _resolve(target)(start, end);
-      var result = opened;
+      Future<void> rejectRange(int total) async {
+        await opened?.close?.call();
+        opened = null;
+        response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        response.headers.set('Content-Range', 'bytes */$total');
+        response.headers.set('Accept-Ranges', 'bytes');
+        response.headers.set('Cache-Control', 'no-store');
+        response.contentLength = 0;
+        await response.close();
+      }
+
+      final openStream = _resolve(target);
+      try {
+        opened = await openStream(
+          suffixLength == null ? start : null,
+          suffixLength == null ? end : null,
+        );
+      } catch (_) {
+        // WebDAV / CDN clients may surface an upstream 416 as an exception
+        // before returning its Content-Range. A full response supplies the
+        // length needed to translate a valid out-of-bounds request locally.
+        if (rangeSupported && start != null) {
+          final full = opened = await openStream(null, null);
+          final total = full.totalLength;
+          if (total != null && start >= total) {
+            await rejectRange(total);
+            return;
+          }
+          await full.close?.call();
+          opened = null;
+        }
+        rethrow;
+      }
+      var result = opened!;
+      var sequentialFallback = false;
+
+      if (rangeSupported && suffixLength != null) {
+        final total = result.totalLength;
+        if (total == null) {
+          // Without a known length a suffix cannot be positioned. Keep the
+          // already-open full stream and serve it from byte zero as a 200.
+          sequentialFallback = true;
+        } else if (suffixLength == 0 || total == 0) {
+          await rejectRange(total);
+          return;
+        } else {
+          start = total > suffixLength ? total - suffixLength : 0;
+          await result.close?.call();
+          result = await openStream(start, null);
+          opened = result;
+        }
+      }
 
       // 上游不给总长度时无法构造合法 Content-Range。关掉这次带 Range 的流，
       // 重新从 0 无 Range 拉；若仍拿不到长度，就退化为不带 Range 语义的
       // 200 顺序流（完整、从 0 开始），避免给 mpv 一个截断的 206。
-      bool sequentialFallback = false;
-      if (rangeHeader != null && result.totalLength == null) {
+      if (rangeSupported && !sequentialFallback && result.totalLength == null) {
         await result.close?.call();
-        opened = await _resolve(target)(null, null);
-        result = opened;
+        result = await openStream(null, null);
+        opened = result;
         if (result.totalLength == null) sequentialFallback = true;
+      }
+      if (rangeSupported && start != null) {
+        final total = result.totalLength;
+        if (total != null && start >= total) {
+          await rejectRange(total);
+          return;
+        }
       }
 
       final int? effectiveStart = sequentialFallback ? null : start;
@@ -542,8 +611,7 @@ class LocalStreamProxy {
       if (servedEnd == null && total != null && total > 0) {
         servedEnd = total - 1;
       }
-      final isPartial =
-          !sequentialFallback && rangeHeader != null && total != null;
+      final isPartial = !sequentialFallback && rangeSupported && total != null;
       response.statusCode = isPartial
           ? HttpStatus.partialContent
           : HttpStatus.ok;

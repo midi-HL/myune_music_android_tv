@@ -428,7 +428,11 @@ class _ResultDialogState extends State<_ResultDialog> {
     if (widget.invalidFiles == null || widget.invalidFiles!.isEmpty) {
       return false;
     }
-    return _invalidTotal > 0 && _invalidTotal == _checkedInvalidPaths.length;
+    final invalidPaths = {
+      for (final entry in widget.invalidFiles!.values) ...entry.value,
+    };
+    return invalidPaths.isNotEmpty &&
+        _checkedInvalidPaths.containsAll(invalidPaths);
   }
 
   int get _invalidTotal =>

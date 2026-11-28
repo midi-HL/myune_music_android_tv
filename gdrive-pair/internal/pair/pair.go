@@ -92,6 +92,19 @@ func Ping(ctx context.Context, pairURL string) error {
 		return fmt.Errorf("无法连接电视（确认与电视在同一 WiFi、配对页仍打开）：%w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("电视配对服务响应 HTTP %d", resp.StatusCode)
+	}
+	var status struct {
+		OK  bool   `json:"ok"`
+		App string `json:"app"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		return fmt.Errorf("电视配对服务响应格式异常：%w", err)
+	}
+	if !status.OK || status.App != "starnote" {
+		return errors.New("该地址不是正在运行的星音电视配对服务")
+	}
 	return nil
 }
 

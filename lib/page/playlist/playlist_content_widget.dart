@@ -23,6 +23,39 @@ enum ManagementMode { manual, folder }
 double songTileExtentOf(BuildContext context) =>
     72.0 + Theme.of(context).visualDensity.baseSizeAdjustment.dy;
 
+class _PlaylistToolbar extends StatelessWidget {
+  const _PlaylistToolbar({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth >= 600) {
+        return Row(
+          children: [
+            Flexible(child: children.first),
+            ...children.skip(1),
+          ],
+        );
+      }
+
+      // At high Android UI scales, the rail and playlist sidebar leave less
+      // room for this header. Keep the title above wrapping actions so the
+      // last buttons remain visible and reachable by touch or direction keys.
+      return Wrap(
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(width: constraints.maxWidth, child: children.first),
+          for (final child in children.skip(1))
+            if (child is! Spacer && child is! SizedBox) child,
+        ],
+      );
+    },
+  );
+}
+
 class PlaylistContentWidget extends StatelessWidget {
   const PlaylistContentWidget({super.key});
 
@@ -955,12 +988,14 @@ class _HeadSongListWidgetState extends State<HeadSongListWidget> {
                         selectedSongCount,
                         playlistSongCount,
                       ) = data;
-                      return Row(
+                      return _PlaylistToolbar(
                         children: [
                           if (isMultiSelectMode) ...[
                             Text(
                               '已选择 $selectedSongCount 首歌曲',
                               style: Theme.of(context).textTheme.titleLarge,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(width: 16),
                             // 全选/取消全选按钮
@@ -1049,11 +1084,15 @@ class _HeadSongListWidgetState extends State<HeadSongListWidget> {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          playlistName,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleLarge,
+                                        Flexible(
+                                          child: Text(
+                                            playlistName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.titleLarge,
+                                          ),
                                         ),
                                         const SizedBox(width: 4),
                                         Icon(
@@ -1151,6 +1190,8 @@ class _HeadSongListWidgetState extends State<HeadSongListWidget> {
                               Text(
                                 playlistName,
                                 style: Theme.of(context).textTheme.titleLarge,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             const SizedBox(width: 16),
                             // 显示当前歌单歌曲总数

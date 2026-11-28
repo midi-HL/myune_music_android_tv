@@ -51,6 +51,7 @@ import http.server
 import json
 import os
 import secrets
+import socket
 import threading
 import urllib.error
 import urllib.parse
@@ -64,10 +65,50 @@ PORT = 53682
 REDIRECT_URI = f"http://127.0.0.1:{PORT}/"
 
 
+class _AuthorizationServer(http.server.ThreadingHTTPServer):
+    """Keep idle browser connections outside the callback deadline."""
+
+    daemon_threads = False
+    request_timeout = 1.0
+
+    def __init__(self, *args, **kwargs):
+        self._active_requests = set()
+        self._active_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def get_request(self):
+        connection, address = super().get_request()
+        # Windows can leave an already-blocked read pending after shutdown.
+        # A finite socket timeout also bounds joining that request worker.
+        connection.settimeout(self.request_timeout)
+        with self._active_lock:
+            self._active_requests.add(connection)
+        return connection, address
+
+    def shutdown_request(self, request):
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._active_lock:
+                self._active_requests.discard(request)
+
+    def server_close(self):
+        with self._active_lock:
+            requests = tuple(self._active_requests)
+        for request in requests:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            request.close()
+        super().server_close()
+
+
 class _Handler(http.server.BaseHTTPRequestHandler):
     result = None  # type: dict | None
     state = ""
     completed = threading.Event()
+    _result_lock = threading.Lock()
 
     def do_GET(self):  # noqa: N802
         query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -75,17 +116,25 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._reply(400, "state 校验失败")
             return
         if "error" in query:
-            _Handler.result = {"error": query["error"][0]}
-            _Handler.completed.set()
-            self._reply(400, "授权被拒绝：" + query["error"][0])
+            self._complete({"error": query["error"][0]}, 400,
+                           "授权被拒绝：" + query["error"][0])
             return
         code = query.get("code", [""])[0]
         if not code:
             self._reply(400, "未收到授权码")
             return
-        _Handler.result = {"code": code}
-        _Handler.completed.set()
-        self._reply(200, "授权完成，可以关闭本页，回到命令行。")
+        self._complete({"code": code}, 200, "授权完成，可以关闭本页，回到命令行。")
+
+    def _complete(self, result, status, text):
+        with _Handler._result_lock:
+            if _Handler.result is not None:
+                self._reply(409, "本次授权已经结束")
+                return
+            _Handler.result = result
+            try:
+                self._reply(status, text)
+            finally:
+                _Handler.completed.set()
 
     def _reply(self, status, text):
         body = ("<html><meta charset='utf-8'><body style='font:16px sans-serif;"
@@ -104,6 +153,7 @@ def _wait_for_authorization(server, timeout=300):
     """Use one request loop and one total deadline for the browser callback."""
     _Handler.result = None
     _Handler.completed.clear()
+    server.request_timeout = min(1.0, timeout)
     thread = threading.Thread(
         target=lambda: server.serve_forever(poll_interval=0.05), daemon=True
     )
@@ -172,7 +222,7 @@ def main():
 
     _Handler.result = None
     _Handler.state = secrets.token_urlsafe(16)
-    server = http.server.HTTPServer(("127.0.0.1", PORT), _Handler)
+    server = _AuthorizationServer(("127.0.0.1", PORT), _Handler)
 
     params = {
         "client_id": args.client_id,

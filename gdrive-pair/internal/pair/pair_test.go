@@ -111,3 +111,35 @@ func TestSubmitValidatesInput(t *testing.T) {
 		t.Fatal("missing pair should fail")
 	}
 }
+
+func TestPingChecksPairingProtocol(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    int
+		body      string
+		wantError bool
+	}{
+		{"pairing service", http.StatusOK, `{"ok":true,"app":"starnote"}`, false},
+		{"missing endpoint", http.StatusNotFound, `{"ok":false}`, true},
+		{"server error", http.StatusInternalServerError, `{"ok":false}`, true},
+		{"other service", http.StatusOK, `{"ok":true,"app":"other"}`, true},
+		{"not ready", http.StatusOK, `{"ok":false,"app":"starnote"}`, true},
+		{"invalid response", http.StatusOK, `not json`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/ping" {
+					t.Errorf("path = %q", r.URL.Path)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			err := Ping(context.Background(), srv.URL+"/?pair=AB3D7K")
+			if (err != nil) != tc.wantError {
+				t.Fatalf("Ping error = %v, wantError = %v", err, tc.wantError)
+			}
+		})
+	}
+}

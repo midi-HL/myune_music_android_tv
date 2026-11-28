@@ -673,6 +673,38 @@ class LyricsHandler {
     );
   }
 
+  // 连续行首标签表示同一句的重复入口，正文中的标签仍然是逐字时间。
+  Iterable<(Duration, String, Duration)> _lrcEntries(String line) sync* {
+    final timestampPattern = RegExp(r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]');
+    final first = timestampPattern.firstMatch(line);
+    if (first == null) return;
+
+    final matches = <Match>[first];
+    var textStart = first.end;
+    while (true) {
+      final next = timestampPattern.matchAsPrefix(line, textStart);
+      if (next == null) break;
+      matches.add(next);
+      textStart = next.end;
+    }
+    final text = line.substring(textStart).trim();
+    Duration timestamp(Match match) => Duration(
+      minutes: int.parse(match.group(1)!),
+      seconds: int.parse(match.group(2)!),
+      milliseconds: int.parse((match.group(3) ?? '0').padRight(3, '0')),
+    );
+    final origin = timestamp(first);
+    // 方括号逐字格式也可能紧接行首给出第一个字的起点。正文仍有
+    // 方括号时间时保留既有逐字解释，避免把首个字的时间当成重复行。
+    if (matches.length > 1 && timestampPattern.hasMatch(text)) {
+      yield (origin, line.substring(first.end).trim(), origin);
+      return;
+    }
+    for (final match in matches) {
+      yield (timestamp(match), text, origin);
+    }
+  }
+
   // 解析歌词
   List<LyricLine> _parseLrcContent(List<String> lines) {
     // 检查是否有awlrc标签，如果有则优先使用awlrc解析的结果
@@ -685,39 +717,8 @@ class LyricsHandler {
     final Map<Duration, List<List<LyricToken>>> karaokeTokenMap = {};
     final Map<Duration, List<int>> karaokeTextIndexMap = {};
 
-    // LRC permits both [mm:ss] and fractional [mm:ss.xxx] timestamps.
-    final RegExp timeStampRegExp = RegExp(
-      r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)',
-    );
-
-    for (final line in lines) {
-      final matches = timeStampRegExp.allMatches(line);
-
-      // 跳过无时间戳的行
-      if (matches.isEmpty) {
-        continue;
-      }
-
-      // 只处理每行的第一个时间戳作为该行的起始时间
-      // 行内后续的时间戳会被 _parseKaraokeTokens 识别为逐字标记
-      final match = matches.first;
-
+    for (final (timestamp, rawText, origin) in lines.expand(_lrcEntries)) {
       try {
-        final int minutes = int.parse(match.group(1)!);
-        final int seconds = int.parse(match.group(2)!);
-        // 处理可选的毫秒部分
-        final int milliseconds = match.group(3) != null
-            ? int.parse(match.group(3)!.padRight(3, '0'))
-            : 0;
-        final Duration timestamp = Duration(
-          minutes: minutes,
-          seconds: seconds,
-          milliseconds: milliseconds,
-        );
-
-        // 获取歌词内容
-        final String rawText = match.group(4)!.trim();
-
         // 跳过双斜杠
         if (rawText == '//' || rawText.replaceAll(RegExp(r'\s+'), '') == '//') {
           continue;
@@ -725,7 +726,16 @@ class LyricsHandler {
 
         // 检查是否为逐字歌词格式
         if (_isKaraokeLyric(rawText)) {
-          final tokens = _parseKaraokeTokens(rawText, timestamp);
+          final offset = timestamp - origin;
+          final tokens = _parseKaraokeTokens(rawText, origin)
+              .map(
+                (token) => LyricToken(
+                  text: token.text,
+                  start: token.start + offset,
+                  end: token.end + offset,
+                ),
+              )
+              .toList();
           final displayText = _extractDisplayText(rawText);
 
           if (displayText.isNotEmpty) {
@@ -811,116 +821,9 @@ class LyricsHandler {
     return null;
   }
 
-  // 解析包含awlrc标签的歌词内容
+  // AWLRC 解码后的原文、翻译和罗马音共用同一套 LRC 时间戳规则。
   List<LyricLine> _parseAwlrcContent(List<String> lines) {
-    final Map<Duration, List<String>> groupedLyrics = {};
-    final Map<Duration, List<List<LyricToken>>> karaokeTokenMap = {};
-    // 记录每个卡拉OK tokens 条目对应的 texts 下标，与 karaokeTokenMap 对应
-    final Map<Duration, List<int>> karaokeTextIndexMap = {};
-
-    final List<String> processedLines = _preprocessLrcLines(lines);
-
-    // Apply the same timestamp contract to decoded AWLRC translations.
-    final RegExp timeStampRegExp = RegExp(
-      r'\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)',
-    );
-
-    for (final line in processedLines) {
-      final matches = timeStampRegExp.allMatches(line);
-
-      // 跳过无时间戳的行
-      if (matches.isEmpty) {
-        continue;
-      }
-
-      // 只处理每行的第一个时间戳作为该行的起始时间
-      // 行内后续的时间戳会被 _parseKaraokeTokens 识别为逐字标记
-      final match = matches.first;
-
-      try {
-        final int minutes = int.parse(match.group(1)!);
-        final int seconds = int.parse(match.group(2)!);
-        // 处理可选的毫秒部分
-        final int milliseconds = match.group(3) != null
-            ? int.parse(match.group(3)!.padRight(3, '0'))
-            : 0;
-        final Duration timestamp = Duration(
-          minutes: minutes,
-          seconds: seconds,
-          milliseconds: milliseconds,
-        );
-
-        // 获取歌词内容
-        final String rawText = match.group(4)!.trim();
-
-        // 跳过双斜杠
-        if (rawText == '//' || rawText.replaceAll(RegExp(r'\s+'), '') == '//') {
-          continue;
-        }
-
-        // 检查是否为逐字歌词格式
-        if (_isKaraokeLyric(rawText)) {
-          final tokens = _parseKaraokeTokens(rawText, timestamp);
-          final displayText = _extractDisplayText(rawText);
-
-          if (displayText.isNotEmpty) {
-            // 记录本行将插入 texts 的下标，再执行插入
-            final int textIndex = groupedLyrics
-                .putIfAbsent(timestamp, () => [])
-                .length;
-            groupedLyrics[timestamp]!.add(displayText);
-
-            // 将当前行的tokens添加到列表中，而不是覆盖
-            // 这样可以支持多行共享同一时间戳的逐字歌词
-            if (tokens.isNotEmpty) {
-              karaokeTokenMap.putIfAbsent(timestamp, () => []).add(tokens);
-              // 同步记录该 token 组对应的 textIndex
-              karaokeTextIndexMap
-                  .putIfAbsent(timestamp, () => [])
-                  .add(textIndex);
-            }
-          } else if (tokens.isNotEmpty) {
-            // displayText 为空但 tokens 非空（极少数格式），仍需记录 tokens
-            // 该 token 组没有对应的 text 行，用 -1 占位：karaokeTextIndices
-            // 必须与 karaokeTokenMap 的下标一一对应，否则后面所有 token 组都会错位，去渲染别的行
-            karaokeTokenMap.putIfAbsent(timestamp, () => []).add(tokens);
-            karaokeTextIndexMap.putIfAbsent(timestamp, () => []).add(-1);
-          }
-        } else {
-          // 清除普通歌词里的时间标记（ <> [] () ）
-          // 这里是为了解析逐字歌词失败时不被时间标记所污染
-          final String cleanedText = rawText.replaceAll(
-            RegExp(
-              r'(<\d{2}:\d{2}\.\d{2,3}>|\[\d{2}:\d{2}\.\d{2,3}\]|\(\d{2}:\d{2}\.\d{2,3}\))',
-            ),
-            '',
-          );
-
-          if (cleanedText.isEmpty) {
-            groupedLyrics.putIfAbsent(timestamp, () => []);
-            continue;
-          }
-          groupedLyrics.putIfAbsent(timestamp, () => []).add(cleanedText);
-        }
-      } catch (e) {
-        _notificationService.error('无法解析当前歌词');
-      }
-    }
-
-    final List<LyricLine> parsedLyrics =
-        groupedLyrics.entries
-            .map(
-              (entry) => LyricLine(
-                timestamp: entry.key,
-                texts: entry.value,
-                tokens: karaokeTokenMap[entry.key],
-                karaokeTextIndices: karaokeTextIndexMap[entry.key],
-              ),
-            )
-            .toList()
-          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-    return _processInterludes(parsedLyrics);
+    return _parseLrcContent(_preprocessLrcLines(lines));
   }
 
   // 处理间奏

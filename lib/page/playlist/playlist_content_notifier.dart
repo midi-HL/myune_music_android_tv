@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:collection';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -347,6 +347,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   DetailViewContext _currentDetailViewContext = DetailViewContext.playlist;
   String _activeDetailTitle = ''; // 当前详情页的标题
   List<Song> _activeSongList = []; // 当前详情页显示的歌曲列表
+  int _activeSongSortRevision = 0;
 
   DetailViewContext get currentDetailViewContext => _currentDetailViewContext;
   String get activeDetailTitle => _activeDetailTitle;
@@ -3486,6 +3487,31 @@ class PlaylistContentNotifier extends ChangeNotifier {
         if (!active()) return;
         final oldSongPath = _currentSong?.normalizedPath;
         _currentSong = songToPlay;
+        // The queue can be reordered while metadata/native open is pending.
+        // Align to the committed path before saving or choosing its successor.
+        final currentPaths = _isUsingQueue
+            ? _currentPlayingQueueFilePaths
+            : _playingPlaylist?.songFilePaths;
+        if (currentPaths != null) {
+          final previousIndex = _isUsingQueue
+              ? _currentQueueIndex
+              : _playingSongIndex;
+          final alignedIndex = reconcilePlayingIndex(
+            currentPaths,
+            songToPlay.filePath,
+            previousIndex,
+            identityOf: _playingIdentity,
+          );
+          if (_isUsingQueue) {
+            _currentQueueIndex = alignedIndex;
+          } else {
+            _playingSongIndex = alignedIndex;
+          }
+          if (alignedIndex != previousIndex && _playMode == PlayMode.shuffle) {
+            _generateShuffledIndices(count: currentPaths.length);
+          }
+          _refreshGaplessNext();
+        }
         _evictableCoverPaths.remove(songToPlay.normalizedPath);
         if (oldSongPath != null &&
             oldSongPath != songToPlay.normalizedPath &&
@@ -4716,31 +4742,44 @@ class PlaylistContentNotifier extends ChangeNotifier {
       return;
     }
 
+    final revision = ++_activeSongSortRevision;
+    final context = _currentDetailViewContext;
+    final title = _activeDetailTitle;
+    final sourceList = _activeSongList;
+    final originalSongs = List<Song>.from(sourceList);
     final sortedPaths = await _sortFilePaths(
-      paths: _activeSongList.map((s) => s.filePath).toList(),
+      paths: originalSongs.map((s) => s.filePath).toList(),
       criterion: criterion,
       descending: descending,
     );
+    if (_disposed ||
+        revision != _activeSongSortRevision ||
+        context != _currentDetailViewContext ||
+        title != _activeDetailTitle ||
+        !identical(sourceList, _activeSongList) ||
+        !listEquals(originalSongs, _activeSongList)) {
+      return;
+    }
 
     // 根据排好序的路径，更新内存中的_activeSongList
     final Map<String, Song> songMap = {
-      for (final s in _activeSongList) s.filePath: s,
+      for (final s in originalSongs) s.filePath: s,
     };
     _activeSongList = sortedPaths.map((path) => songMap[path]!).toList();
 
-    if (_currentDetailViewContext == DetailViewContext.artist) {
+    if (context == DetailViewContext.artist) {
       // 如果当前是歌手视图，更新歌手排序 Map
-      _artistSortOrders[_activeDetailTitle] = sortedPaths;
+      _artistSortOrders[title] = sortedPaths;
 
       await _playlistManager.saveArtistSortOrders(_artistSortOrders);
-    } else if (_currentDetailViewContext == DetailViewContext.album) {
+    } else if (context == DetailViewContext.album) {
       // 如果当前是专辑视图，更新专辑排序 Map
-      _albumSortOrders[_activeDetailTitle] = sortedPaths;
+      _albumSortOrders[title] = sortedPaths;
 
       await _playlistManager.saveAlbumSortOrders(_albumSortOrders);
     }
 
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   // 清理无效的排序数据（指向不存在歌曲的路径）

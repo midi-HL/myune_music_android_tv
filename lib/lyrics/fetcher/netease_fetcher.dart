@@ -172,11 +172,11 @@ class NeteaseFetcher {
           : <ParsedLine>[];
 
       var lines = _parseLrcToLines(lrcContent);
-      if (yrcLines.isNotEmpty) {
-        lines = _attachWordTimings(lines, yrcLines);
-      } else if (lines.isEmpty) {
+      if (lines.isEmpty) {
         // 没有 LRC 时退回 YRC 自己的行（会少掉头部行）
         lines = yrcLines;
+      } else if (yrcLines.isNotEmpty) {
+        lines = _attachWordTimings(lines, yrcLines);
       }
 
       if (lines.isEmpty) return null;

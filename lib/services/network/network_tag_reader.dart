@@ -54,7 +54,15 @@ class NetworkTagInfo {
   bool get hasCover => cover != null && cover!.isNotEmpty;
   bool get hasLyrics => lyrics != null && lyrics!.trim().isNotEmpty;
   bool get hasTitle => title != null && title!.trim().isNotEmpty;
-  bool get hasAny => hasTitle || hasCover || hasLyrics;
+  bool get hasAny =>
+      hasTitle ||
+      hasCover ||
+      hasLyrics ||
+      (artist != null && artist!.trim().isNotEmpty) ||
+      (album != null && album!.trim().isNotEmpty) ||
+      (genre != null && genre!.trim().isNotEmpty) ||
+      (durationMs != null && durationMs! > 0) ||
+      (trackNumber != null && trackNumber! > 0);
 
   NetworkTagInfo withCover(Uint8List? cover) => NetworkTagInfo(
     title: title,
@@ -301,7 +309,9 @@ class NetworkTagReader {
       duration: (info.durationMs != null && info.durationMs! > 0)
           ? Duration(milliseconds: info.durationMs!)
           : song.duration,
-      trackNumber: info.trackNumber ?? song.trackNumber,
+      trackNumber: (info.trackNumber != null && info.trackNumber! > 0)
+          ? info.trackNumber
+          : song.trackNumber,
     );
     RemoteMediaRegistry.register(url, merged);
     if (info.hasCover) {
