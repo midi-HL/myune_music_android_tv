@@ -79,7 +79,17 @@ class YrcParser {
       lines.add(ParsedLine(startMs: lineStart, endMs: lineEnd, words: words));
     }
 
-    return ParsedLyrics(lines: lines);
+    // 文件内行序不保证按时间递增；按 startMs 稳定排序（同刻保持原序），
+    // 下游二分查找依赖时间有序。
+    final order = List<int>.generate(lines.length, (i) => i)
+      ..sort((a, b) {
+        final byTime = lines[a].startMs.compareTo(lines[b].startMs);
+        return byTime != 0 ? byTime : a.compareTo(b);
+      });
+
+    return ParsedLyrics(
+      lines: <ParsedLine>[for (final i in order) lines[i]],
+    );
   }
 
   // 检测内容是否包含 YRC 逐字时间戳

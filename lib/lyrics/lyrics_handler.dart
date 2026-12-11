@@ -50,6 +50,13 @@ class LyricsHandler {
   final StreamController<int> _lyricLineIndexController =
       StreamController<int>.broadcast();
 
+  // 歌词加载代数：每次切歌 / 手动切换来源 / 清空都递增。异步加载在 await
+  // 之后赋值前校验代数未变，避免慢的旧请求把上一首（或上一个来源）的
+  // 歌词贴到当前歌曲上。仅比较 filePath 不够：同一首歌重复加载也会竞态。
+  int _loadGeneration = 0;
+
+  bool _isStale(int generation) => generation != _loadGeneration;
+
   int? _lockedLyricIndex;
   Timer? _lockedLyricTimer;
   Duration _lastKnownPosition = Duration.zero;
@@ -69,6 +76,7 @@ class LyricsHandler {
   Stream<int> get lyricLineIndexStream => _lyricLineIndexController.stream;
 
   void clearLyrics() {
+    _loadGeneration++; // 作废一切在途加载
     _releaseLockedLyricLine();
     _currentLyrics = [];
     _currentLyricLineIndex = -1;
@@ -109,6 +117,7 @@ class LyricsHandler {
 
   // 加载指定歌曲的歌词
   Future<void> loadLyricsForSong(String songFilePath) async {
+    final generation = ++_loadGeneration;
     _releaseLockedLyricLine();
     _currentLyrics = []; // 清空之前的歌词
     _currentLyricLineIndex = -1; // 重置歌词行索引
@@ -125,7 +134,13 @@ class LyricsHandler {
     // 只保留在线歌词（若用户启用），彻底消除误报。
     if (RemoteMediaRegistry.isNetwork(songFilePath)) {
       if (song != null) {
-        unawaited(_loadNetworkLyricsPipeline(song, songFilePath));
+        unawaited(
+          _loadNetworkLyricsPipeline(
+            song,
+            songFilePath,
+            generation: generation,
+          ),
+        );
       } else if (_settingsProvider.enableOnlineLyrics) {
         // 拿不到 Song 时保守回退到在线歌词，避免直接空歌词。
         unawaited(
@@ -137,6 +152,7 @@ class LyricsHandler {
               filePath: songFilePath,
             ),
             songFilePath,
+            generation: generation,
           ),
         );
       }
@@ -145,7 +161,8 @@ class LyricsHandler {
 
     // 按用户设置的优先级依次尝试各个歌词来源
     for (var i = 0; i < order.length; i++) {
-      // 加载过程中切歌则放弃，避免把上一首的歌词贴到新歌上
+      // 加载过程中切歌（或手动换了来源）则放弃，避免把旧歌词贴到新歌上
+      if (_isStale(generation)) return;
       if (song != null && _getCurrentSong()?.filePath != song.filePath) return;
 
       final source = LyricSource.fromId(order[i]);
@@ -153,13 +170,17 @@ class LyricsHandler {
 
       switch (source) {
         case LyricSource.embedded:
-          await _loadEmbeddedLyrics(songFilePath);
+          await _loadEmbeddedLyrics(songFilePath, generation: generation);
           break;
         case LyricSource.externalLrc:
         case LyricSource.externalKrc:
         case LyricSource.externalQrc:
         case LyricSource.externalYrc:
-          await _loadExternalLyrics(songFilePath, source);
+          await _loadExternalLyrics(
+            songFilePath,
+            source,
+            generation: generation,
+          );
           break;
         case LyricSource.online:
           if (!_settingsProvider.enableOnlineLyrics || song == null) break;
@@ -170,6 +191,7 @@ class LyricsHandler {
               _loadOnlineLyricsPipeline(
                 song,
                 preferredSource: _preferredOnlineSource(),
+                generation: generation,
               ),
             );
             return;
@@ -179,6 +201,7 @@ class LyricsHandler {
           await _loadOnlineLyricsPipeline(
             song,
             preferredSource: _preferredOnlineSource(),
+            generation: generation,
           );
           break;
       }
@@ -186,6 +209,7 @@ class LyricsHandler {
       if (_currentLyrics.isNotEmpty) return;
     }
 
+    if (_isStale(generation)) return;
     // 所有来源都没有歌词
     _currentLyrics = [];
     _notifyListeners();
@@ -205,6 +229,7 @@ class LyricsHandler {
     final song = _getCurrentSong();
     if (song == null) return;
     final path = song.filePath;
+    final generation = ++_loadGeneration;
 
     _releaseLockedLyricLine();
     _currentLyrics = [];
@@ -217,6 +242,7 @@ class LyricsHandler {
       await _loadOnlineLyricsPipeline(
         song,
         preferredSource: _preferredOnlineSource(),
+        generation: generation,
       );
       return;
     }
@@ -224,21 +250,26 @@ class LyricsHandler {
     // 网络媒体（WebDAV / FTP / 哔哩哔哩 / Google Drive）没有本地文件路径，
     // 本地来源只能走在线兜底；顺带沿用网络字幕链路的既有行为。
     if (RemoteMediaRegistry.isNetwork(path)) {
-      unawaited(_loadNetworkLyricsPipeline(song, path));
+      unawaited(
+        _loadNetworkLyricsPipeline(song, path, generation: generation),
+      );
       return;
     }
 
     if (source == LyricSource.embedded) {
-      await _loadEmbeddedLyrics(path);
+      await _loadEmbeddedLyrics(path, generation: generation);
     } else {
       // 外置文件：合并所有扩展名，按实际存在的格式取用。
       for (final external in LyricSource.values.where(
         (candidate) => candidate.isExternalFile,
       )) {
-        await _loadExternalLyrics(path, external);
+        if (_isStale(generation)) return;
+        await _loadExternalLyrics(path, external, generation: generation);
+        if (_isStale(generation)) return;
         if (_currentLyrics.isNotEmpty) return;
       }
     }
+    if (_isStale(generation)) return;
     _notifyListeners();
   }
 
@@ -257,8 +288,9 @@ class LyricsHandler {
   // 加载外置歌词文件（.lrc / .krc / .qrc / .yrc）
   Future<void> _loadExternalLyrics(
     String songFilePath,
-    LyricSource source,
-  ) async {
+    LyricSource source, {
+    required int generation,
+  }) async {
     final extension = source.fileExtension;
     if (extension == null) return;
 
@@ -269,9 +301,12 @@ class LyricsHandler {
 
     final lyricFile = File(lyricFilePath);
     if (!await lyricFile.exists()) return;
+    if (_isStale(generation)) return;
 
     try {
       final bytes = await lyricFile.readAsBytes();
+      // await 期间可能已切歌 / 换来源：旧结果直接丢弃，不赋值不通知。
+      if (_isStale(generation)) return;
       final lyrics = _parseExternalLyric(bytes, source);
       if (lyrics != null && lyrics.isNotEmpty) {
         _currentLyrics = lyrics;
@@ -345,7 +380,10 @@ class LyricsHandler {
   }
 
   // 加载内嵌歌词
-  Future<void> _loadEmbeddedLyrics(String songFilePath) async {
+  Future<void> _loadEmbeddedLyrics(
+    String songFilePath, {
+    required int generation,
+  }) async {
     try {
       final isContentUri = AndroidContentResolver.isContentUri(songFilePath);
       final normalizedPath = isContentUri
@@ -353,7 +391,9 @@ class LyricsHandler {
           : Uri.file(songFilePath).toFilePath(windows: Platform.isWindows);
       final file = File(normalizedPath);
 
+      if (_isStale(generation)) return;
       if (!isContentUri && !await file.exists()) {
+        if (_isStale(generation)) return;
         _notificationService.error('歌曲文件不存在：${p.basename(songFilePath)}');
         _notifyListeners();
         return;
@@ -370,6 +410,8 @@ class LyricsHandler {
         ),
       );
 
+      // await 期间可能已切歌 / 换来源：旧结果直接丢弃。
+      if (_isStale(generation)) return;
       if (metadata.lyrics != null && metadata.lyrics!.isNotEmpty) {
         final lines = metadata.lyrics!.split(RegExp(r'\r?\n'));
         _currentLyrics = _parseLrcContent(lines);
@@ -393,7 +435,10 @@ class LyricsHandler {
   Future<void> _loadOnlineLyricsPipeline(
     Song song, {
     String? preferredSource,
+    int? generation,
   }) async {
+    bool stale() => generation != null && _isStale(generation);
+    if (stale()) return;
     final currentSong = _getCurrentSong();
     if (currentSong == null || currentSong.filePath != song.filePath) {
       return; // 已经切歌，直接废弃
@@ -418,7 +463,8 @@ class LyricsHandler {
     }
 
     for (final src in sourcesToTry) {
-      // 检查播放中是否已切换歌曲
+      // 检查播放中是否已切换歌曲 / 手动换了歌词来源
+      if (stale()) return;
       if (_getCurrentSong()?.filePath != song.filePath) return;
 
       ParsedLyrics? result;
@@ -461,7 +507,7 @@ class LyricsHandler {
         // }
 
         if (result != null && result.lines.isNotEmpty) {
-          if (_getCurrentSong()?.filePath == song.filePath) {
+          if (!stale() && _getCurrentSong()?.filePath == song.filePath) {
             final converted = LyricConverter.convert(result);
             final withInterludes = _processInterludes(converted);
             _currentLyrics = withInterludes;
@@ -475,7 +521,7 @@ class LyricsHandler {
     }
 
     // 所有在线源均未获取到歌词
-    if (_getCurrentSong()?.filePath == song.filePath) {
+    if (!stale() && _getCurrentSong()?.filePath == song.filePath) {
       _currentLyrics = [];
       _notifyListeners();
     }
@@ -489,8 +535,14 @@ class LyricsHandler {
   ///   3. 音频文件内嵌歌词（NetworkTagReader 读文件头得到，纯本地、不联网）；
   ///   4. 在线歌词（用户启用时）作为最后的兜底。
   /// 全程异步、不阻塞播放；每一步都校验当前歌曲未被切走。
-  Future<void> _loadNetworkLyricsPipeline(Song song, String path) async {
-    bool stillCurrent() => _getCurrentSong()?.filePath == path;
+  Future<void> _loadNetworkLyricsPipeline(
+    Song song,
+    String path, {
+    int? generation,
+  }) async {
+    bool stillCurrent() =>
+        (generation == null || !_isStale(generation)) &&
+        _getCurrentSong()?.filePath == path;
 
     // 1) B 站官方字幕
     final target = RemoteMediaRegistry.decodeTarget(path);
@@ -565,6 +617,7 @@ class LyricsHandler {
       await _loadOnlineLyricsPipeline(
         song,
         preferredSource: _preferredOnlineSource(),
+        generation: generation,
       );
     } catch (_) {
       // 在线歌词失败不影响播放。

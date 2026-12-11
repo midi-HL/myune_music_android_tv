@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'playlist_models.dart';
 
@@ -14,6 +15,51 @@ class PlaylistManager {
   static const String _albumSortOrderFileName = 'album_sort_order.json';
   static const String _songMetadataCacheFileName = 'song_metadata_cache.json';
   static const String _migrationFlagKey = 'data_migrated_to_app_support';
+
+  /// 歌单元数据加载失败（损坏/不可读）后置为 true：只读降级，
+  /// 本次运行内禁止 savePlaylists 回写，避免用默认/残缺列表
+  /// 覆盖元数据并删掉 playlist_songs 下的全部歌曲文件。
+  bool _playlistsLoadFailed = false;
+
+  /// 歌曲文件损坏已被隔离的歌单 id：其列表在内存中为空，
+  /// 保存时不把空列表写回（原文件已改名保留，见 _quarantineCorruptFile）；
+  /// 用户重新往该歌单加歌（列表非空）后恢复正常写入。
+  final Set<String> _corruptSongPlaylistIds = {};
+
+  static int _tmpFileCounter = 0;
+
+  /// 原子写：先写同目录临时文件再 rename 覆盖目标，
+  /// 进程被杀/断电时目标文件要么是旧内容要么是新内容，不会留半截 JSON。
+  Future<void> _writeAtomically(File file, String contents) async {
+    final tmpFile = File(
+      '${file.path}.tmp-${DateTime.now().microsecondsSinceEpoch}-${_tmpFileCounter++}',
+    );
+    try {
+      await tmpFile.writeAsString(contents, flush: true);
+      await tmpFile.rename(file.path);
+    } catch (e) {
+      try {
+        if (await tmpFile.exists()) await tmpFile.delete();
+      } catch (_) {
+        // 清理临时文件失败不掩盖原始错误
+      }
+      rethrow;
+    }
+  }
+
+  /// 把损坏文件改名隔离为 `<原名>.corrupt-<时间戳>` 保留，不删除、不覆盖，
+  /// 以便人工恢复。隔离失败只打日志，绝不因此回写任何数据。
+  Future<void> _quarantineCorruptFile(File file, Object error) async {
+    try {
+      if (!await file.exists()) return;
+      final quarantinedPath =
+          '${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}';
+      await file.rename(quarantinedPath);
+      debugPrint('PlaylistManager: 损坏文件已隔离保留: $quarantinedPath (原错误: $error)');
+    } catch (e) {
+      debugPrint('PlaylistManager: 隔离损坏文件失败 ${file.path}: $e (原错误: $error)');
+    }
+  }
 
   Future<String> _getLocalPath() async {
     // 文档目录
@@ -156,12 +202,56 @@ class PlaylistManager {
     return File('${songsDir.path}/$playlistId.json');
   }
 
+  /// 元数据文件不存在时，判断是否真的首次运行：
+  /// 若 playlist_songs 下还有歌曲文件、或目录里留有隔离的损坏文件，
+  /// 说明元数据是丢失/被隔离而非从未创建，此时绝不能当首次运行
+  /// 创建默认歌单并保存（save 的清理逻辑会删掉全部歌曲文件）。
+  Future<bool> _hasOrphanedPlaylistData() async {
+    try {
+      final path = await _getLocalPath();
+      final baseDir = Directory(path);
+      if (await baseDir.exists()) {
+        await for (final entity in baseDir.list()) {
+          if (entity is File && entity.path.contains('.corrupt-')) {
+            return true;
+          }
+        }
+      }
+      final songsDir = Directory('$path/$_songsSubdirectory');
+      if (await songsDir.exists()) {
+        await for (final entity in songsDir.list()) {
+          if (entity is File &&
+              (entity.path.endsWith('.json') ||
+                  entity.path.contains('.corrupt-'))) {
+            return true;
+          }
+        }
+      }
+    } catch (e) {
+      // 查不清就按「有遗留数据」处理，宁可只读降级也不能误删
+      debugPrint('PlaylistManager: 检查遗留歌单数据失败: $e');
+      return true;
+    }
+    return false;
+  }
+
   Future<List<Playlist>> loadPlaylists() async {
     final List<Playlist> loadedPlaylists = [];
+    File? metadataFile;
     try {
-      final metadataFile = await _getMetadataFile();
+      metadataFile = await _getMetadataFile();
       if (!await metadataFile.exists()) {
-        // 如果元数据文件不存在，则创建默认歌单并保存
+        if (await _hasOrphanedPlaylistData()) {
+          // 元数据丢失但歌曲文件还在：只读降级，绝不回写删除
+          _playlistsLoadFailed = true;
+          debugPrint(
+            'PlaylistManager: 元数据文件缺失但存在遗留歌单数据，'
+            '只读降级，不创建默认歌单、不回写',
+          );
+          return [];
+        }
+        // 真正首次运行：创建默认歌单并保存
+        _playlistsLoadFailed = false;
         final List<Playlist> defaultPlaylists = [
           Playlist(name: '收藏', isDefault: true),
         ];
@@ -171,58 +261,104 @@ class PlaylistManager {
       }
 
       final contents = await metadataFile.readAsString();
-      final List<dynamic> jsonList = jsonDecode(contents);
+      final decoded = jsonDecode(contents);
+      if (decoded is! List) {
+        throw const FormatException('playlists_metadata.json 不是 JSON 数组');
+      }
 
-      for (final json in jsonList) {
-        final playlist = Playlist.fromJson(json);
+      var skippedEntries = 0;
+      for (final json in decoded) {
+        final Playlist playlist;
         try {
-          final songFile = await _getSongFile(playlist.id);
+          playlist = Playlist.fromJson(json as Map<String, dynamic>);
+        } catch (e) {
+          // 单条元数据损坏：跳过该条、保留其余歌单；
+          // 同时禁止回写，否则 save 的清理会删掉被跳过歌单的歌曲文件
+          skippedEntries++;
+          debugPrint('PlaylistManager: 跳过损坏的歌单元数据条目: $e');
+          continue;
+        }
+        File? songFile;
+        try {
+          songFile = await _getSongFile(playlist.id);
           if (await songFile.exists()) {
             final songContents = await songFile.readAsString();
+            final decodedSongs = jsonDecode(songContents);
+            if (decodedSongs is! List) {
+              throw FormatException('${playlist.id}.json 不是 JSON 数组');
+            }
             // 将 JSON 数组反序列化为 List<String>
-            playlist.songFilePaths = (jsonDecode(songContents) as List<dynamic>)
+            playlist.songFilePaths = decodedSongs
                 .map((e) => e.toString())
                 .toList();
+            _corruptSongPlaylistIds.remove(playlist.id);
           } else {
             // 如果歌曲文件不存在，则将歌曲列表初始化为空
             playlist.songFilePaths = [];
           }
         } catch (e) {
+          // 单个歌单歌曲文件损坏：隔离保留原文件，内存中置空，
+          // 并标记该歌单，保存时不把空列表写回覆盖
           playlist.songFilePaths = [];
+          _corruptSongPlaylistIds.add(playlist.id);
+          debugPrint('PlaylistManager: 歌单 ${playlist.id} 歌曲文件损坏: $e');
+          if (songFile != null) {
+            await _quarantineCorruptFile(songFile, e);
+          }
         }
         loadedPlaylists.add(playlist);
       }
+      _playlistsLoadFailed = skippedEntries > 0;
       return loadedPlaylists;
     } catch (e) {
-      // 如果主加载过程出现任何错误，则回退到默认歌单并重新保存以确保数据一致性
-      final List<Playlist> defaultPlaylists = [
-        Playlist(name: '默认歌单', isDefault: true),
-      ];
-      await savePlaylists(defaultPlaylists);
-      return defaultPlaylists;
+      // 加载失败：只读降级，绝不构造默认歌单回写
+      // （旧逻辑在此 save 默认歌单，会删掉全部歌单的歌曲文件）。
+      // 损坏的元数据文件改名隔离保留，等待人工恢复。
+      _playlistsLoadFailed = true;
+      debugPrint('PlaylistManager: 加载歌单失败，只读降级不回写: $e');
+      if (metadataFile != null) {
+        await _quarantineCorruptFile(metadataFile, e);
+      }
+      return [];
     }
   }
 
   Future<void> savePlaylists(List<Playlist> playlists) async {
+    if (_playlistsLoadFailed) {
+      // 加载失败后的只读降级：拒绝回写，防止残缺/默认列表
+      // 覆盖元数据并触发下方清理删掉全部歌曲文件
+      debugPrint('PlaylistManager: 歌单处于只读降级状态，拒绝保存以保护现有数据');
+      return;
+    }
     try {
+      // 先保存每个歌单的歌曲路径文件，全部成功后再写元数据：
+      // 中途失败时元数据仍是旧版本，不会出现元数据指向缺失歌曲文件的状态
+      final existingSongFileIds = <String>{}; // 用于追踪当前存在的歌单ID
+      for (final playlist in playlists) {
+        existingSongFileIds.add(playlist.id);
+        if (_corruptSongPlaylistIds.contains(playlist.id) &&
+            playlist.songFilePaths.isEmpty) {
+          // 该歌单歌曲文件曾损坏并已隔离保留：不把空列表写回，
+          // 避免掩盖损坏事实；用户重新加歌后列表非空，恢复写入
+          continue;
+        }
+        final songFile = await _getSongFile(playlist.id);
+        await _writeAtomically(
+          songFile,
+          jsonEncode(playlist.songFilePaths),
+        ); // 将歌曲路径列表保存到文件
+        _corruptSongPlaylistIds.remove(playlist.id);
+      }
+
       // 保存歌单元数据
       final metadataFile = await _getMetadataFile();
       final List<Map<String, dynamic>> metadataJsonList = playlists
           .map((playlist) => playlist.toJson()) // 调用 toJson 只包含 ID
           .toList();
-      await metadataFile.writeAsString(jsonEncode(metadataJsonList));
-
-      // 保存每个歌单的歌曲路径文件
-      final existingSongFileIds = <String>{}; // 用于追踪当前存在的歌单ID
-      for (final playlist in playlists) {
-        final songFile = await _getSongFile(playlist.id);
-        await songFile.writeAsString(
-          jsonEncode(playlist.songFilePaths),
-        ); // 将歌曲路径列表保存到文件
-        existingSongFileIds.add(playlist.id);
-      }
+      await _writeAtomically(metadataFile, jsonEncode(metadataJsonList));
 
       // 清理已删除歌单的歌曲路径文件
+      // （只删 <id>.json；.corrupt-<时间戳> 隔离文件与 .tmp 临时文件不匹配，不会被删）
       final path = await _getLocalPath();
       final songsDir = Directory('$path/$_songsSubdirectory');
       if (await songsDir.exists()) {
@@ -230,7 +366,7 @@ class PlaylistManager {
           // 遍历目录中的所有文件
           if (entity is File && entity.path.endsWith('.json')) {
             // 提取文件名为歌单 ID
-            final id = entity.uri.pathSegments.last.replaceAll('.json', '');
+            final id = p.basenameWithoutExtension(entity.path);
             // 如果这个 ID 不在当前歌单列表中，则删除对应的歌曲文件
             if (!existingSongFileIds.contains(id)) {
               await entity.delete();
@@ -238,9 +374,8 @@ class PlaylistManager {
           }
         }
       }
-      // print('歌单已保存');
     } catch (e) {
-      // print('保存歌单失败: $e');
+      debugPrint('PlaylistManager: 保存歌单失败: $e');
     }
   }
 
@@ -266,7 +401,7 @@ class PlaylistManager {
         return (jsonDecode(contents) as List<dynamic>).cast<String>();
       }
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 加载全部歌曲顺序失败: $e');
     }
     return []; // 如果文件不存在或出错，返回空列表
   }
@@ -275,9 +410,9 @@ class PlaylistManager {
   Future<void> saveAllSongsOrder(List<String> songFilePaths) async {
     try {
       final file = await _getAllSongsOrderFile();
-      await file.writeAsString(jsonEncode(songFilePaths));
+      await _writeAtomically(file, jsonEncode(songFilePaths));
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 保存全部歌曲顺序失败: $e');
     }
   }
 
@@ -304,7 +439,7 @@ class PlaylistManager {
         );
       }
     } catch (e) {
-      // print('加载歌手排序失败: $e');
+      debugPrint('PlaylistManager: 加载歌手排序失败: $e');
     }
     return {};
   }
@@ -313,9 +448,9 @@ class PlaylistManager {
   Future<void> saveArtistSortOrders(Map<String, List<String>> orders) async {
     try {
       final file = await _getArtistSortOrderFile();
-      await file.writeAsString(jsonEncode(orders));
+      await _writeAtomically(file, jsonEncode(orders));
     } catch (e) {
-      // print('保存歌手排序失败: $e');
+      debugPrint('PlaylistManager: 保存歌手排序失败: $e');
     }
   }
 
@@ -331,7 +466,7 @@ class PlaylistManager {
         );
       }
     } catch (e) {
-      // print('加载专辑排序失败: $e');
+      debugPrint('PlaylistManager: 加载专辑排序失败: $e');
     }
     return {};
   }
@@ -340,9 +475,9 @@ class PlaylistManager {
   Future<void> saveAlbumSortOrders(Map<String, List<String>> orders) async {
     try {
       final file = await _getAlbumSortOrderFile();
-      await file.writeAsString(jsonEncode(orders));
+      await _writeAtomically(file, jsonEncode(orders));
     } catch (e) {
-      // print('保存专辑排序失败: $e');
+      debugPrint('PlaylistManager: 保存专辑排序失败: $e');
     }
   }
 
@@ -362,9 +497,9 @@ class PlaylistManager {
   Future<void> savePlaybackState(PlaybackState state) async {
     try {
       final file = await _getPlaybackStateFile();
-      await file.writeAsString(jsonEncode(state.toJson()));
+      await _writeAtomically(file, jsonEncode(state.toJson()));
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 保存播放状态失败: $e');
     }
   }
 
@@ -378,7 +513,7 @@ class PlaylistManager {
         return PlaybackState.fromJson(json);
       }
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 加载播放状态失败: $e');
     }
     return null;
   }
@@ -391,7 +526,7 @@ class PlaylistManager {
         await file.delete();
       }
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 清除播放状态失败: $e');
     }
   }
 
@@ -399,9 +534,9 @@ class PlaylistManager {
   Future<void> savePlaybackQueue(List<String> queue) async {
     try {
       final file = await _getPlaybackQueueFile();
-      await file.writeAsString(jsonEncode(queue));
+      await _writeAtomically(file, jsonEncode(queue));
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 保存播放队列失败: $e');
     }
   }
 
@@ -414,7 +549,7 @@ class PlaylistManager {
         return (jsonDecode(contents) as List<dynamic>).cast<String>();
       }
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 加载播放队列失败: $e');
     }
     return null;
   }
@@ -427,7 +562,7 @@ class PlaylistManager {
         await file.delete();
       }
     } catch (e) {
-      //
+      debugPrint('PlaylistManager: 清除播放队列失败: $e');
     }
   }
 }

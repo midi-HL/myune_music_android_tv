@@ -3,6 +3,8 @@ name: Build Android APK
 on:
   push:
     branches: [main, master]
+    # 发版 tag（vX.Y.Z）也触发构建，版本号从 tag 注入（见 Build APK 步骤）。
+    tags: ["v*"]
   workflow_dispatch:
 
 env:
@@ -385,7 +387,23 @@ jobs:
 
       - name: Build APK (${{ matrix.abi }}, release)
         run: |
-          flutter build apk --release --target-platform "${{ matrix.target }}"
+          # 版本注入：tag 触发（vX.Y.Z）时 build-name 取 tag 版本、
+          # build-number 按 X*10000+Y*100+Z 由 tag 数字推导（v1.7.0 -> 10700，
+          # 与 pubspec 的 1.7.0+10700 同一编码，versionCode 随版本递增）；
+          # 分支 / 手动触发不传参，用 pubspec.yaml 的 version 默认值。
+          version_args=()
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::tag ${GITHUB_REF_NAME} 不是 vX.Y.Z 格式，无法注入版本号"
+              exit 1
+            fi
+            IFS=. read -r major minor patch <<< "$version"
+            build_number=$((major * 10000 + minor * 100 + patch))
+            version_args=(--build-name="$version" --build-number="$build_number")
+            echo "tag 版本注入: --build-name=$version --build-number=$build_number"
+          fi
+          flutter build apk --release --target-platform "${{ matrix.target }}" "${version_args[@]}"
           apk="build/app/outputs/flutter-apk/app-release.apk"
           mv "$apk" "build/app/outputs/flutter-apk/myune-music-${{ matrix.abi }}-release.apk"
 

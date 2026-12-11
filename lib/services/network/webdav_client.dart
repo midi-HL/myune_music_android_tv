@@ -68,6 +68,13 @@ class WebDavClient {
     return headers;
   }
 
+  /// 把服务端 href 解析成请求 URL。
+  ///
+  /// 绝对 href（以及 `//host/path` 这类协议相对 href）必须与配置的
+  /// WebDAV 源同 scheme + host + port，否则直接拒绝：PROPFIND 响应是
+  /// 服务端可控内容，若照单全收，恶意/被劫持的服务器就能把后续请求
+  /// （连同 Basic 凭据头）导向任意主机。相对 href 由 [Uri.resolve]
+  /// 相对配置根解析，不可能换主机，但仍统一过同一道校验。
   Uri uriFor(String href) {
     final base = source.webdavBaseUri;
     final candidate = href.trim();
@@ -78,11 +85,29 @@ class WebDavClient {
     } catch (_) {
       parsed = null;
     }
-    if (parsed != null && parsed.hasScheme && parsed.hasAuthority) {
-      return parsed;
+    final Uri resolved;
+    if (parsed != null && parsed.hasScheme) {
+      if (!parsed.hasAuthority) {
+        throw FormatException('WebDAV href 不是合法的服务器地址：$candidate');
+      }
+      resolved = parsed;
+    } else {
+      resolved = base.resolve(candidate);
     }
-    return base.resolve(candidate);
+    if (!_isSameOrigin(resolved, base) || resolved.userInfo.isNotEmpty) {
+      throw FormatException(
+        'WebDAV href 指向配置外的服务器，已拒绝：'
+        '${resolved.scheme}://${resolved.host}:${resolved.port}',
+      );
+    }
+    return resolved;
   }
+
+  /// scheme + host + port 三者全等才算同源。Uri 已把 scheme/host
+  /// 归一为小写，[Uri.port] 对未写端口的 http/https 返回默认端口，
+  /// 因此 `https://host/` 与配置的 `https://host:443/` 判等。
+  static bool _isSameOrigin(Uri a, Uri b) =>
+      a.scheme == b.scheme && a.host == b.host && a.port == b.port;
 
   /// 列出 [href] 目录的直属子项。首次进入时传空字符串表示配置里的根目录。
   Future<List<RemoteEntry>> list(String href) async {
@@ -206,6 +231,13 @@ class WebDavClient {
         } catch (_) {
           continue;
         }
+      }
+      // 服务端返回的绝对 href 若指向配置外的主机（或带 userInfo），
+      // 直接丢弃该条目：列出来也只会在打开时被 uriFor 拒绝，
+      // 更不能让凭据跟着它走。
+      if (!_isSameOrigin(absolute, source.webdavBaseUri) ||
+          absolute.userInfo.isNotEmpty) {
+        continue;
       }
       final absoluteHref = absolute.toString();
       final hrefEndsWithSlash = absolute.path.endsWith('/');

@@ -54,6 +54,10 @@ class DrivePairingServer {
   static const int _firstPort = 18780;
   static const int _portAttempts = 6;
 
+  /// /submit 请求体上限：凭据 JSON 只有几百字节，64 KiB 足够宽裕；
+  /// 超限直接 413，避免局域网设备用超大请求体撑爆电视内存。
+  static const int _maxBodyBytes = 64 * 1024;
+
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
   late final String _pair;
@@ -103,9 +107,9 @@ class DrivePairingServer {
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
-    response.headers.add('Access-Control-Allow-Origin', '*');
-    response.headers.add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    response.headers.add('Access-Control-Allow-Headers', 'Content-Type');
+    // 不下发任何 CORS 头：配页与 /submit 同源，电脑端助手 / 脚本是非浏览器
+    // 客户端，都不需要跨源许可；Access-Control-Allow-Origin: * 只会让任意
+    // 网页能跨源读到本服务响应。
     try {
       if (request.method == 'OPTIONS') {
         response.statusCode = HttpStatus.ok;
@@ -114,17 +118,20 @@ class DrivePairingServer {
       }
       final path = request.uri.path;
       if (path == '/ping') {
+        // 只报存活，绝不返回配对码：局域网内任何设备都能打这个接口，
+        // 返回 pair 等于把一次性凭据拱手送人。
         _json(response, HttpStatus.ok, <String, dynamic>{
           'ok': true,
           'app': 'starnote',
-          'pair': _pair,
         });
         return;
       }
       if (path == '/' || path == '/index.html') {
         response.statusCode = HttpStatus.ok;
         response.headers.contentType = ContentType.html;
-        response.write(_page.replaceAll('__PAIR__', _pair));
+        // 页面不内嵌配对码：任何能连上电视的设备都能 GET 到这一页，
+        // 内嵌等于公开。配对码只显示在电视屏幕上，由用户在手机端手输。
+        response.write(_page);
         await response.close();
         return;
       }
@@ -136,8 +143,26 @@ class DrivePairingServer {
           });
           return;
         }
-        final raw = await utf8.decoder.bind(request).join();
-        final decoded = jsonDecode(raw);
+        if (request.contentLength > _maxBodyBytes) {
+          _json(response, HttpStatus.requestEntityTooLarge, <String, dynamic>{
+            'ok': false,
+            'error': '提交内容过大',
+          });
+          return;
+        }
+        final bodyBytes = <int>[];
+        await for (final chunk in request) {
+          bodyBytes.addAll(chunk);
+          if (bodyBytes.length > _maxBodyBytes) {
+            _json(
+              response,
+              HttpStatus.requestEntityTooLarge,
+              <String, dynamic>{'ok': false, 'error': '提交内容过大'},
+            );
+            return;
+          }
+        }
+        final decoded = jsonDecode(utf8.decode(bodyBytes));
         if (decoded is! Map) {
           _json(response, HttpStatus.badRequest, <String, dynamic>{
             'ok': false,
@@ -146,10 +171,11 @@ class DrivePairingServer {
           return;
         }
         final data = Map<String, dynamic>.from(decoded);
-        if ((data['pair'] ?? '').toString() != _pair) {
+        // 手机端手输：容忍大小写与首尾空格。
+        if ((data['pair'] ?? '').toString().trim().toUpperCase() != _pair) {
           _json(response, HttpStatus.forbidden, <String, dynamic>{
             'ok': false,
-            'error': '配对码不正确，请重新扫码',
+            'error': '配对码不正确，请核对电视上显示的配对码',
           });
           return;
         }
@@ -170,15 +196,33 @@ class DrivePairingServer {
           refreshToken: refreshToken,
           rootFolderId: text('rootFolderId'),
         );
-        final error = await onSubmit(result);
+        // 原子占用：检查与置位之间没有 await（Dart 单 isolate 内不可被
+        // 其它请求插入），必须在 await onSubmit 之前完成。否则两个并发
+        // POST 都能通过开头的 _finished 检查、双双执行 onSubmit。
+        if (_finished) {
+          _json(response, HttpStatus.gone, <String, dynamic>{
+            'ok': false,
+            'error': '本次配对已完成，请在电视上重新打开配对页',
+          });
+          return;
+        }
+        _finished = true;
+        final String? error;
+        try {
+          error = await onSubmit(result);
+        } catch (_) {
+          _finished = false; // 异常同样释放占用，允许重试
+          rethrow;
+        }
         if (error != null) {
+          // 凭据校验失败不是完成：释放占用，允许用户改对后重试。
+          _finished = false;
           _json(response, HttpStatus.badRequest, <String, dynamic>{
             'ok': false,
             'error': error,
           });
           return;
         }
-        _finished = true;
         _json(response, HttpStatus.ok, <String, dynamic>{'ok': true});
         return;
       }
@@ -380,6 +424,7 @@ class _DrivePairingDialogState extends State<_DrivePairingDialog> {
               ),
               const SizedBox(height: 10),
               Text(
+                '扫码打开页面后，在手机上输入上方配对码再提交。'
                 '只请求 drive.readonly 只读权限。凭据直接提交到这台电视，'
                 '不经过任何第三方服务；配对页关闭后服务立即停止。',
                 textAlign: TextAlign.center,
@@ -483,7 +528,10 @@ code{background:#2a2d3a;padding:1px 5px;border-radius:5px;color:#cdd7f0}
     <label>client_secret（桌面应用类型需要，可留空）</label><input id="clientSecret">
     <label>refresh_token *</label><textarea id="refreshToken" rows="3"></textarea>
     <label>根文件夹 ID（留空 = 我的云端硬盘）</label><input id="rootFolderId">
-    <input type="hidden" id="pair" value="__PAIR__">
+    <label>配对码 *（电视屏幕上显示的 6 位码）</label>
+    <input id="pair" maxlength="6" autocomplete="off" autocapitalize="characters"
+      spellcheck="false" placeholder="例如 AB3D7K"
+      style="text-transform:uppercase;letter-spacing:3px;font-size:16px">
     <button id="go">提交到电视</button>
     <div id="msg"></div>
   </section>
@@ -502,8 +550,10 @@ var msg=document.getElementById('msg');
 document.getElementById('go').onclick=async function(){
   var v=function(id){return document.getElementById(id).value.trim()};
   var body={name:v('name'),clientId:v('clientId'),clientSecret:v('clientSecret'),
-    refreshToken:v('refreshToken'),rootFolderId:v('rootFolderId'),pair:v('pair')};
+    refreshToken:v('refreshToken'),rootFolderId:v('rootFolderId'),
+    pair:v('pair').toUpperCase()};
   if(!body.clientId||!body.refreshToken){msg.style.color='#ff9d9d';msg.textContent='请填写 client_id 与 refresh_token';return}
+  if(body.pair.length!==6){msg.style.color='#ff9d9d';msg.textContent='请输入电视上显示的 6 位配对码';return}
   msg.style.color='#8AB4F8';msg.textContent='正在校验凭据…';
   try{
     var r=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},

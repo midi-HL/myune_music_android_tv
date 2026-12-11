@@ -366,6 +366,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   List<String>? _currentPlayingQueueFilePaths; // 对应的文件路径列表
   int _currentQueueIndex = -1; // 当前播放的歌曲在队列中的索引
   bool _isUsingQueue = false; // 标记是否使用独立队列
+  int _playbackGeneration = 0; // 播放请求代数，快速切歌时过期请求放弃
 
   List<Song> get playingQueue => _currentPlayingQueue ?? [];
   List<String> get playingQueueFilePaths => _currentPlayingQueueFilePaths ?? [];
@@ -799,8 +800,13 @@ class PlaylistContentNotifier extends ChangeNotifier {
         _isPlaying = false; // 更新内部状态
         notifyListeners();
         _isAutoPlaying = true; // 标记为自动播放
-        await _playNextLogic();
-        _isAutoPlaying = false; // 重置标记
+        try {
+          await _playNextLogic();
+        } catch (e) {
+          debugPrint('自动播放下一首失败: $e');
+        } finally {
+          _isAutoPlaying = false; // 重置标记，异常时也不能卡死
+        }
       }
     });
 
@@ -1839,17 +1845,18 @@ class PlaylistContentNotifier extends ChangeNotifier {
           continue;
         }
         final directory = Directory(folderPath);
-        if (await directory.exists()) {
-          await for (final file
-              in directory
-                  .list(recursive: true, followLinks: false)
-                  .handleError((_) {})) {
-            if (file is File) {
-              final extension = p.extension(file.path).toLowerCase();
-              // 检查是否为支持的音频文件格式
-              if (_supportedAudioExtensions.contains(extension)) {
-                songPaths.add(p.normalize(file.path));
-              }
+        if (!await directory.exists()) {
+          // 目录不存在/不可访问是扫描失败，不能当成空目录去 diff，
+          // 否则会把该目录下的歌曲全部误删。空目录则正常走 diff。
+          throw FileSystemException('文件夹不存在或不可访问', folderPath);
+        }
+        await for (final file
+            in directory.list(recursive: true, followLinks: false)) {
+          if (file is File) {
+            final extension = p.extension(file.path).toLowerCase();
+            // 检查是否为支持的音频文件格式
+            if (_supportedAudioExtensions.contains(extension)) {
+              songPaths.add(p.normalize(file.path));
             }
           }
         }
@@ -1942,21 +1949,24 @@ class PlaylistContentNotifier extends ChangeNotifier {
           continue;
         }
         final directory = Directory(folderPath);
-        if (await directory.exists()) {
-          await for (final file
-              in directory
-                  .list(recursive: true, followLinks: false)
-                  .handleError((_) {})) {
-            if (file is File) {
-              final extension = p.extension(file.path).toLowerCase();
-              if (_supportedAudioExtensions.contains(extension)) {
-                songPaths.add(p.normalize(file.path));
-              }
+        if (!await directory.exists()) {
+          // 目录不存在/不可访问是扫描失败，不能当成空目录去 diff，
+          // 否则会把该目录下的歌曲全部误删。空目录则正常走 diff。
+          throw FileSystemException('文件夹不存在或不可访问', folderPath);
+        }
+        await for (final file
+            in directory.list(recursive: true, followLinks: false)) {
+          if (file is File) {
+            final extension = p.extension(file.path).toLowerCase();
+            if (_supportedAudioExtensions.contains(extension)) {
+              songPaths.add(p.normalize(file.path));
             }
           }
         }
       } catch (e) {
-        debugPrint('扫描目录失败: $folderPath, $e');
+        // 任一目录扫描失败即中止刷新：不 diff、不落盘，避免误删歌曲
+        debugPrint('扫描目录失败，中止刷新: $folderPath, $e');
+        return (added: <String>[], removed: <String>[]);
       }
     }
 
@@ -2259,6 +2269,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
       for (final path in playlist.songFilePaths) {
         if (AndroidContentResolver.isContentUri(path)) continue;
+        // 网络歌曲（代理 URL / 裸媒体标识）没有本地文件，不能判为失效
+        if (RemoteMediaRegistry.isNetwork(path)) continue;
         final file = File(path);
         if (!await file.exists()) {
           invalidPaths.add(path);
@@ -3152,6 +3164,13 @@ class PlaylistContentNotifier extends ChangeNotifier {
     }
   }
 
+  void _clearPlayingQueue() {
+    _isUsingQueue = false;
+    _currentPlayingQueue = null;
+    _currentPlayingQueueFilePaths = null;
+    _currentQueueIndex = -1;
+  }
+
   void _initQueueFromCurrentPlaylist() {
     if (_playingPlaylist != null && _playingPlaylist!.songs != null) {
       _currentPlayingQueue = List<Song>.from(_playingPlaylist!.songs!);
@@ -3252,20 +3271,28 @@ class PlaylistContentNotifier extends ChangeNotifier {
       }
     }
 
+    if (existingIndex != -1 && existingIndex == _currentQueueIndex) {
+      // 设为下一首的就是正在播放的歌曲：直接返回。先 removeAt 再
+      // insert 会让 _currentQueueIndex 串到下一首，队列只剩当前歌时
+      // insert 索引还会越界 RangeError。
+      _notificationService.info('该歌曲正在播放');
+      return;
+    }
+
     if (existingIndex != -1) {
       _currentPlayingQueue!.removeAt(existingIndex);
       _currentPlayingQueueFilePaths!.removeAt(existingIndex);
 
       if (existingIndex < _currentQueueIndex) {
         _currentQueueIndex--;
-      } else if (existingIndex == _currentQueueIndex) {
-        // 保持当前播放索引不变，因为后续会插入新歌曲
       }
     }
 
-    // 计算下一首播放的位置
-    int nextIndex = _currentQueueIndex + 1;
-    if (nextIndex < 0) nextIndex = 0; // 如果当前索引无效，则添加到开头
+    // 计算下一首播放的位置，钳制在队列长度内防止 insert 越界
+    int nextIndex = min(
+      max(_currentQueueIndex + 1, 0),
+      _currentPlayingQueue!.length,
+    );
 
     // 随机模式的处理
     if (_playMode == PlayMode.shuffle) {
@@ -3312,17 +3339,16 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // 播放指定索引的歌曲
   Future<void> playSongAtIndex(int index) async {
-    // 切换到歌单播放模式，清空独立队列
-    _isUsingQueue = false;
-    _currentPlayingQueue = null;
-    _currentPlayingQueueFilePaths = null;
-    _currentQueueIndex = -1;
-
+    // 先校验参数，参数无效时不要动现有队列状态
     if (_selectedIndex < 0 ||
+        _selectedIndex >= _playlists.length ||
         index < 0 ||
         index >= _currentPlaylistSongs.length) {
       return;
     }
+
+    // 切换到歌单播放模式，清空独立队列
+    _clearPlayingQueue();
 
     // 更新播放上下文
     _playingPlaylist = _playlists[_selectedIndex];
@@ -3339,6 +3365,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> _startPlaybackNow() async {
+    // 代数令牌：快速切歌时新请求递增代数，旧请求在每个 await 后
+    // 发现自己已过期就放弃，避免慢的旧请求后完成、盖掉新歌。
+    final generation = ++_playbackGeneration;
+    bool isStale() => generation != _playbackGeneration;
+
     Song? songToPlay;
     String? songFilePath;
 
@@ -3349,18 +3380,36 @@ class PlaylistContentNotifier extends ChangeNotifier {
       if (_currentQueueIndex >= 0 &&
           _currentQueueIndex < _currentPlayingQueue!.length) {
         songFilePath = _currentPlayingQueueFilePaths![_currentQueueIndex];
-        songToPlay = await _prepareSongForPlayback(songFilePath);
+        try {
+          songToPlay = await _prepareSongForPlayback(songFilePath);
+        } catch (e) {
+          debugPrint('准备播放失败: $e');
+          return;
+        }
+        if (isStale()) return;
       }
     } else {
       // 使用原播放列表中的歌曲
       if (_playingSongIndex >= 0 &&
           _playingPlaylist != null &&
           _playingSongIndex < _playingPlaylist!.songFilePaths.length) {
-        await _ensurePlaylistSongs(_playingPlaylist!);
+        try {
+          await _ensurePlaylistSongs(_playingPlaylist!);
+        } catch (e) {
+          debugPrint('准备播放失败: $e');
+          return;
+        }
+        if (isStale()) return;
         if (_playingPlaylist!.songs != null &&
             _playingSongIndex < _playingPlaylist!.songs!.length) {
           songFilePath = _playingPlaylist!.songFilePaths[_playingSongIndex];
-          songToPlay = await _prepareSongForPlayback(songFilePath);
+          try {
+            songToPlay = await _prepareSongForPlayback(songFilePath);
+          } catch (e) {
+            debugPrint('准备播放失败: $e');
+            return;
+          }
+          if (isStale()) return;
         }
       }
     }
@@ -3392,6 +3441,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
         autoApplyPlaylistNavigation: false,
       );
       await _audioService.player.setMediaSession(session);
+      if (isStale()) return;
 
       if (_gaplessEnabled) {
         await _audioService.playSongGapless(
@@ -3413,6 +3463,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
           exclusiveMode: _isExclusiveModeEnabled,
         );
       }
+      if (isStale()) return;
 
       _lyricsHandler.clearLyrics();
 
@@ -4734,6 +4785,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
     final playable =
         songs.map(RemoteMediaRegistry.normalizeSong).toList(growable: false);
 
+    // 切换到动态列表播放，清空旧的独立队列，
+    // 否则 _startPlaybackNow 仍会按旧队列索引播错歌
+    _clearPlayingQueue();
+
     final dynamicPlaylist = Playlist(
       // 使用时间戳确保ID的唯一性，避免与现有歌单冲突
       id: 'dynamic-playlist-${DateTime.now().millisecondsSinceEpoch}',
@@ -4986,6 +5041,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
     if (index < 0 || index >= _allSongs.length) {
       return;
     }
+
+    // 切换到全部歌曲播放，清空旧的独立队列，
+    // 否则 _startPlaybackNow 仍会按旧队列索引播错歌
+    _clearPlayingQueue();
 
     // 设置播放上下文为虚拟歌单
     _playingPlaylist = _allSongsVirtualPlaylist;

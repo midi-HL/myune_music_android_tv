@@ -66,11 +66,19 @@ class KrcParser {
       );
     }
 
-    // 解析翻译和罗马音（来自 language 标签）
+    // 解析翻译和罗马音（来自 language 标签）。
+    // 必须在排序前做：language 内容按文件原始行序与原文逐行对齐。
     final (romajiLines, translationLines) = _parseLanguageTag(
       tags['language'],
       origLines,
     );
+
+    // 文件内行序不保证按时间递增，下游二分查找依赖时间有序：原文、翻译、
+    // 罗马音各自按 startMs 稳定排序（同刻保持原序）。翻译/罗马音的时间戳
+    // 抄自对应原文行，三者排序后仍按时间戳一一对应。
+    _sortByStartMs(origLines);
+    _sortByStartMs(translationLines);
+    _sortByStartMs(romajiLines);
 
     return ParsedLyrics(
       tags: tags,
@@ -78,6 +86,18 @@ class KrcParser {
       translationLines: translationLines,
       romajiLines: romajiLines,
     );
+  }
+
+  static void _sortByStartMs(List<ParsedLine> lines) {
+    final order = List<int>.generate(lines.length, (i) => i)
+      ..sort((a, b) {
+        final byTime = lines[a].startMs.compareTo(lines[b].startMs);
+        return byTime != 0 ? byTime : a.compareTo(b);
+      });
+    final sorted = <ParsedLine>[for (final i in order) lines[i]];
+    lines
+      ..clear()
+      ..addAll(sorted);
   }
 
   // JSON 结构：
