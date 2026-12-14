@@ -60,6 +60,8 @@ class AudioService {
 
   Player get player => _player;
 
+  AudioService.withPlayer(this._player);
+
   AudioService()
     : _player = Player(
         // configuration: const PlayerConfiguration(autoPlay: false),
@@ -86,6 +88,7 @@ class AudioService {
 
   Future<void> playSong(
     String filePath, {
+    required bool Function() isStale,
     required double pitch,
     required double rate,
     required List<double> eqGains,
@@ -101,6 +104,8 @@ class AudioService {
     await setPitch(pitch);
     await setRate(rate);
     await applyEqualizer(gains: eqGains, frequencies: eqFrequencies);
+    // 配置音频期间可能已停止或切歌，打开媒体前再检查一次。
+    if (isStale()) return;
 
     // 网络媒体的 URL 里编码了本机代理端口。应用重启后代理可能顺延到另一个
     // 端口，恢复的播放队列 / 历史里保存的仍是旧 URL；交给 mpv 前统一改写，
@@ -134,6 +139,7 @@ class AudioService {
   // 使用 2-track playlist 播放，启用 mpv 无缝过渡
   Future<void> playSongGapless(
     String currentPath, {
+    required bool Function() isStale,
     String? nextPath,
     required double pitch,
     required double rate,
@@ -150,6 +156,7 @@ class AudioService {
     await setPitch(pitch);
     await setRate(rate);
     await applyEqualizer(gains: eqGains, frequencies: eqFrequencies);
+    if (isStale()) return;
 
     final tracks = <Media>[
       Media(RemoteMediaRegistry.normalizePlayablePath(currentPath)),

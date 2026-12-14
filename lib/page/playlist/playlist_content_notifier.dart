@@ -122,7 +122,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
   static const int _maxCoverCacheSize = 300;
 
   // --- 播放器相关 ---
-  final AudioService _audioService = AudioService();
+  final AudioService _audioService;
+  late final Future<Song> Function(String) _prepareSongForPlayback;
   Player get mediaPlayer => _audioService.player;
 
   StreamSubscription<bool>? _exclusiveModeSubscription; // 用于管理独占模式的流订阅
@@ -366,7 +367,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
   List<String>? _currentPlayingQueueFilePaths; // 对应的文件路径列表
   int _currentQueueIndex = -1; // 当前播放的歌曲在队列中的索引
   bool _isUsingQueue = false; // 标记是否使用独立队列
-  int _playbackGeneration = 0; // 播放请求代数，快速切歌时过期请求放弃
+  int _playbackGeneration = 0; // 切歌或停止时递增，作废已发出的播放请求
+  bool _stopped = false; // stop 后忽略播放器迟到的播放、完成和切歌事件
 
   List<Song> get playingQueue => _currentPlayingQueue ?? [];
   List<String> get playingQueueFilePaths => _currentPlayingQueueFilePaths ?? [];
@@ -375,7 +377,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // --- 无缝播放相关 ---
   bool _gaplessEnabled = false; // 是否启用无缝播放
-  bool _isGaplessTransitioning = false; // 防止重入的标记
+  int? _gaplessGeneration; // 只防止同一播放请求的无缝切歌重入
 
   DateTime? _lastDeviceErrorLogged;
   // 限制日志写入间隔
@@ -385,7 +387,8 @@ class PlaylistContentNotifier extends ChangeNotifier {
     this._settingsProvider,
     this._themeProvider,
     this._notificationService,
-  ) {
+  ) : _audioService = AudioService() {
+    _prepareSongForPlayback = _loadSongForPlayback;
     _lyricsHandler = LyricsHandler(
       settingsProvider: _settingsProvider,
       notificationService: _notificationService,
@@ -401,6 +404,20 @@ class PlaylistContentNotifier extends ChangeNotifier {
     _settingsProvider.initializationFuture.then((_) {
       GlobalHotkeyManager().init(this, _settingsProvider);
     });
+  }
+
+  @visibleForTesting
+  PlaylistContentNotifier.forPlaybackTest(
+    this._settingsProvider,
+    this._themeProvider,
+    this._notificationService, {
+    required AudioService audio,
+    required LyricsHandler lyrics,
+    required Future<Song> Function(String) prepare,
+  }) : _audioService = audio {
+    _lyricsHandler = lyrics;
+    _prepareSongForPlayback = prepare;
+    _listenForPlaybackChanges();
   }
 
   Future<void> _initLogFile() async {
@@ -789,16 +806,19 @@ class PlaylistContentNotifier extends ChangeNotifier {
     _audioService.dispose();
   }
 
-  void _setupMediaPlayerListeners() {
+  void _listenForPlaybackChanges() {
     _audioService.player.stream.playing.listen((playing) {
+      if (_stopped) return;
       _isPlaying = playing; // 更新内部状态
       notifyListeners();
     });
 
     _audioService.player.stream.completed.listen((completed) async {
-      if (completed) {
+      if (completed && !_stopped) {
+        final generation = _playbackGeneration;
         _isPlaying = false; // 更新内部状态
         notifyListeners();
+        if (generation != _playbackGeneration) return;
         _isAutoPlaying = true; // 标记为自动播放
         try {
           await _playNextLogic();
@@ -811,14 +831,17 @@ class PlaylistContentNotifier extends ChangeNotifier {
     });
 
     _audioService.player.stream.playlist.listen((playlist) {
-      if (!_gaplessEnabled) return;
+      if (_stopped || !_gaplessEnabled) return;
       // 检测 mpv 是否自动过渡到了 playlist 的第二首
       // playlist.index 变为 1 说明 mpv 切了歌
       if (playlist.index == 1 && playlist.items.length >= 2) {
         _handleGaplessTransition();
       }
     });
+  }
 
+  void _setupMediaPlayerListeners() {
+    _listenForPlaybackChanges();
     _audioService.player.stream.position.listen((position) {
       _currentPosition = position; // 更新当前位置
       _lyricsHandler.updateLyricLine(position);
@@ -1112,7 +1135,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   // 为播放准备完整元数据（包括封面等）
-  Future<Song> _prepareSongForPlayback(String filePath) async {
+  Future<Song> _loadSongForPlayback(String filePath) async {
     // 首先获取基础元数据
     final Song basicSong = await _parseSongMetadata(filePath);
     // 网络流没有本地封面，也不该把 http:// 交给 Rust 读标签。以前这里直接
@@ -2364,11 +2387,15 @@ class PlaylistContentNotifier extends ChangeNotifier {
   // --- 播放控制 ---
   Future<void> play() async {
     if (!_isPlaying) {
+      if (_stopped) ++_playbackGeneration;
+      _stopped = false;
+      final generation = _playbackGeneration;
       if (_gaplessEnabled &&
           _audioService.player.state.playlist.items.length <= 1) {
         _refreshGaplessNext();
       }
       await _audioService.player.play(); // 开始播放
+      if (generation != _playbackGeneration) return;
       _isPlaying = true; // 立即更新状态
 
       // 恢复播放跟踪
@@ -2391,7 +2418,12 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    final generation = ++_playbackGeneration;
+    _stopped = true;
+    _isPlaying = false;
+    PlaybackTracker().stopTracking();
     await _audioService.player.stop();
+    if (generation != _playbackGeneration) return;
     if (_currentSong != null) {
       final oldPath = _currentSong!.normalizedPath;
       _currentSong = null;
@@ -2403,10 +2435,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
       _currentSong = null;
     }
     _currentSongIndex = -1;
-    _lyricsHandler.clearLyrics();
     _currentPosition = Duration.zero;
     _totalDuration = Duration.zero;
-    _isPlaying = false;
+    _lyricsHandler.clearLyrics();
   }
 
   Future<void> setPitch(double pitch) async {
@@ -2791,52 +2822,46 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> _handleGaplessTransition() async {
-    if (_isGaplessTransitioning) return;
-    _isGaplessTransitioning = true;
-    _isAutoPlaying = true;
+    final generation = _playbackGeneration;
+    if (_gaplessGeneration == generation) return;
+    _gaplessGeneration = generation;
 
     try {
       final nextIndex = _peekNextIndex();
-      if (_isUsingQueue &&
+      final usingQueue = _isUsingQueue &&
           _currentPlayingQueue != null &&
-          _currentPlayingQueue!.isNotEmpty) {
-        if (_playMode == PlayMode.shuffle) {
-          final songCount = _currentPlayingQueue!.length;
-          final int currentShuffledPos = _shuffledIndices.indexOf(
-            _currentQueueIndex,
-          );
-          if (currentShuffledPos == _shuffledIndices.length - 1) {
-            _generateShuffledIndices(count: songCount);
-          }
-        }
+          _currentPlayingQueue!.isNotEmpty;
+      final paths = usingQueue
+          ? _currentPlayingQueueFilePaths
+          : _playingPlaylist?.songFilePaths;
+      if (paths == null || nextIndex < 0 || nextIndex >= paths.length) return;
+      final songFilePath = paths[nextIndex];
+      final index = usingQueue ? _currentQueueIndex : _playingSongIndex;
+      if (_playMode == PlayMode.shuffle &&
+          _shuffledIndices.indexOf(index) == _shuffledIndices.length - 1) {
+        _generateShuffledIndices(count: paths.length);
+      }
+      // mpv 已开始播放下一首，手动上/下一首应以这首为基准。
+      if (usingQueue) {
         _currentQueueIndex = nextIndex;
       } else {
-        if (_playMode == PlayMode.shuffle && _playingPlaylist != null) {
-          final songCount = _playingPlaylist!.songFilePaths.length;
-          final int currentShuffledPos = _shuffledIndices.indexOf(
-            _playingSongIndex,
-          );
-          if (currentShuffledPos == _shuffledIndices.length - 1) {
-            _generateShuffledIndices(count: songCount);
-          }
-        }
         _playingSongIndex = nextIndex;
       }
 
-      String? songFilePath;
-      if (_isUsingQueue &&
-          _currentPlayingQueue != null &&
-          _currentQueueIndex >= 0 &&
-          _currentQueueIndex < _currentPlayingQueue!.length) {
-        songFilePath = _currentPlayingQueueFilePaths![_currentQueueIndex];
-      } else if (_playingPlaylist != null &&
-          _playingSongIndex >= 0 &&
-          _playingSongIndex < _playingPlaylist!.songFilePaths.length) {
-        songFilePath = _playingPlaylist!.songFilePaths[_playingSongIndex];
-      }
+      // 等待元数据期间可能停止、手动切歌或替换队列。相同路径也可能属于新请求。
+      bool isStale() =>
+          generation != _playbackGeneration ||
+          !_gaplessEnabled ||
+          usingQueue != _isUsingQueue ||
+          !identical(paths, usingQueue
+              ? _currentPlayingQueueFilePaths
+              : _playingPlaylist?.songFilePaths) ||
+          (usingQueue ? _currentQueueIndex : _playingSongIndex) != nextIndex ||
+          nextIndex >= paths.length ||
+          paths[nextIndex] != songFilePath;
 
-      if (songFilePath != null) {
         final songToPlay = await _prepareSongForPlayback(songFilePath);
+        if (isStale()) return;
         final oldSongPath = _currentSong?.normalizedPath;
         final newSongPath = songToPlay.normalizedPath;
 
@@ -2858,8 +2883,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
           autoApplyPlaylistNavigation: false,
         );
         await _audioService.player.setMediaSession(session);
+        if (isStale()) return;
 
         _lyricsHandler.clearLyrics();
+        if (isStale()) return;
         _lyricsHandler.loadLyricsForSong(songFilePath);
 
         extractAndApplyDynamicColor(songToPlay.albumArt);
@@ -2867,9 +2894,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
         PlaybackTracker().startTracking(songToPlay);
 
         savePlaybackState();
-      }
 
+      if (isStale()) return;
       await _audioService.removeFirst();
+      if (isStale()) return;
 
       final newNextPath = _peekNextPath();
       if (newNextPath != null) {
@@ -2878,12 +2906,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
         );
       }
 
-      notifyListeners();
+      if (!isStale()) notifyListeners();
     } catch (e) {
       //
     } finally {
-      _isAutoPlaying = false;
-      _isGaplessTransitioning = false;
+      if (_gaplessGeneration == generation) _gaplessGeneration = null;
     }
   }
 
@@ -3368,6 +3395,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     // 代数令牌：快速切歌时新请求递增代数，旧请求在每个 await 后
     // 发现自己已过期就放弃，避免慢的旧请求后完成、盖掉新歌。
     final generation = ++_playbackGeneration;
+    _stopped = false;
     bool isStale() => generation != _playbackGeneration;
 
     Song? songToPlay;
@@ -3446,6 +3474,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       if (_gaplessEnabled) {
         await _audioService.playSongGapless(
           songFilePath,
+          isStale: isStale,
           nextPath: _peekNextPath(),
           pitch: _currentPitch,
           rate: _currentPlaybackRate,
@@ -3456,6 +3485,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
       } else {
         await _audioService.playSong(
           songFilePath,
+          isStale: isStale,
           pitch: _currentPitch,
           rate: _currentPlaybackRate,
           eqGains: _equalizerGains,

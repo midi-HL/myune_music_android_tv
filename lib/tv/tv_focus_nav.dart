@@ -427,8 +427,7 @@ class TvFocusController {
   }
 
   // 严格几何方向导航：只看目标方向那一侧的空间，不做阅读顺序兜底。
-  // [relaxed] 为 true 时取消「同行 / 同列」加权（严格方向仍保留），
-  // 用于严格模式找不到任何候选时的第二次兜底，避免焦点卡死。
+  // [relaxed] 重试时允许同行 / 同列的近邻小于常规位移阈值，方向仍须正确。
   bool moveFocus(
     TraversalDirection direction,
     FocusNode current, {
@@ -506,16 +505,9 @@ class TvFocusController {
       screen.height * 2,
     );
 
-    // 单次严格几何查找。sameZoneOnly=true 时只看本区域；false 时只看
+    // 单次几何查找。sameZoneOnly=true 时只看本区域；false 时只看
     // 允许溢出的相邻层（左右方向 zone==null，两个标志等价，不过滤）。
     _FocusCandidate? search({required bool sameZoneOnly}) {
-      // 底部播放栏是横条：垂直键只用于离开它，不在栏内做上下查找。
-      // 栏内控件中心 y 只差几像素，否则「下一首」按 UP 会横跳到 mini
-      // 封面，mini 封面按 UP 又因为在同栏内找不到更上方的候选而出不去
-      // （v1.7.0 MuMu 实测）。直接让第一轮落空，走边界溢出回主界面。
-      if (sameZoneOnly && zone == _NavZone.bottomBar && vertical) {
-        return null;
-      }
       _FocusCandidate? localBest;
       double localScore = double.infinity;
 
@@ -554,26 +546,23 @@ class TvFocusController {
         late double secondary;
         switch (direction) {
           case TraversalDirection.left:
-            if (center.dx >= cur.dx - epsilon) continue;
             primary = cur.dx - center.dx;
             secondary = (center.dy - cur.dy).abs();
             break;
           case TraversalDirection.right:
-            if (center.dx <= cur.dx + epsilon) continue;
             primary = center.dx - cur.dx;
             secondary = (center.dy - cur.dy).abs();
             break;
           case TraversalDirection.up:
-            if (center.dy >= cur.dy - verticalMinDelta) continue;
             primary = cur.dy - center.dy;
             secondary = (center.dx - cur.dx).abs();
             break;
           case TraversalDirection.down:
-            if (center.dy <= cur.dy + verticalMinDelta) continue;
             primary = center.dy - cur.dy;
             secondary = (center.dx - cur.dx).abs();
             break;
         }
+        if (primary <= 0) continue;
 
         // 设置类滑块是横向长条（中心点落在轨道中点），从上方/下方的按钮
         // 做垂直导航时中心点水平差会被放大 3.5 倍，长条永远被同列窄按钮
@@ -604,6 +593,14 @@ class TvFocusController {
             : math.min(currentRect.width, candidate.rect.width);
         final bool aligned =
             axisExtent > 0 && overlap >= axisExtent * 0.5;
+        // 底部 62px 也可能是抽屉 / 弹窗里的按钮。主界面只允许同一
+        // FocusScope 内上下对齐的按钮，避免在播放栏里横跳到 mini 封面。
+        if (sameZoneOnly && zone == _NavZone.bottomBar && activeLayer == null &&
+            (candidate.node.enclosingScope != current.enclosingScope || !aligned)) {
+          continue;
+        }
+        final minDelta = vertical ? verticalMinDelta : epsilon;
+        if (primary <= minDelta && !(relaxed && aligned)) continue;
         final double secondaryWeight =
             relaxed ? 2.0 : (aligned ? 1.2 : 3.5);
         final double crossPenalty =
