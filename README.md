@@ -37,15 +37,16 @@
 
 ## 0. 本次更新与功能总览
 
-### 0.1 v1.7.3+10707 开发中
+### 0.1 v1.7.3+10707
 
-此开发分支基于已发布的 v1.7.2，候选版本字段为 `1.7.3+10707`。本轮修复停播与无缝切歌
-的异步竞态，并调整 TV 方向焦点边界。播放页动态背景默认使用兼容渲染。需要旧项目动态效果时，
-可在播放设置中关闭“动态背景兼容模式”，改用 MeshGradient 高级渲染。高级模式依赖设备的
-着色器支持，若画面异常，可重新开启兼容模式。详细内容见 [v1.7.3 变更记录](CHANGELOG_v1.7.3.md)。
+此版本以已发布的 v1.7.2 为升级基线，修复停播与无缝切歌的异步竞态，并调整 TV 方向焦点边界。
+播放页动态背景默认使用兼容渲染。需要原项目的动态 MeshGradient 效果时，可在播放设置中关闭
+“动态背景兼容模式”。高级模式依赖设备着色器支持，若画面异常，可重新开启兼容模式。
+详情见 [v1.7.3 变更记录](CHANGELOG_v1.7.3.md)。
 
-候选尚未完成签名 Android 构建、设备验证或 GitHub Release，目前没有可安装的 v1.7.3 APK。
-已发布版本以 [Releases](https://github.com/midi-HL/myune_music_android_tv/releases) 为准。
+签名安装包、架构说明和 SHA-256 校验值以
+[GitHub Releases](https://github.com/midi-HL/myune_music_android_tv/releases) 为准。
+不同电视的 GPU 渲染与遥控器表现，应按实际设备验证结果判断。
 
 ### v1.7.0 及此前版本的更新记录
 
@@ -142,8 +143,8 @@ Android TV 启动器共用；TV 桌面另有 320×180 横幅。
 | 上游原文说明 | [UPSTREAM_README.md](UPSTREAM_README.md)（原样保留） |
 | **本改版开源仓库** | [github.com/midi-HL/myune_music_android_tv](https://github.com/midi-HL/myune_music_android_tv) |
 | 本改版协议 | **Apache License 2.0**（与上游一致） |
-| 当前公开稳定版 | `1.7.2` |
-| 本开发分支候选版本 | `1.7.3+10707`（见 `pubspec.yaml` 与应用内版本信息） |
+| 上一正式版基线 | `1.7.2` |
+| 本分支应用版本 | `1.7.3+10707`（见 `pubspec.yaml` 与应用内版本信息） |
 
 本仓库**保留了上游完整提交历史**（未 squash、未改写），所有改版内容以新增提交与 tag 形式记录，
 可随时回滚。改动清单见 [NOTICE](NOTICE) 与 [ANDROID_PORT_HANDOFF.md](ANDROID_PORT_HANDOFF.md)。

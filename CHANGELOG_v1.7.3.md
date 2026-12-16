@@ -1,6 +1,6 @@
-# v1.7.3+10707 开发候选变更记录
+# StarNote v1.7.3（10707）变更记录
 
-本候选基于已发布的 v1.7.2。当前 GitHub Release 与设备验收仍待完成。
+本版本基于已发布的 v1.7.2。版本号为 `1.7.3+10707`，提供 arm64-v8a、armeabi-v7a 与 x86_64 单 ABI 安装包。
 
 ## 播放页动态背景
 
@@ -17,18 +17,20 @@
 ## TV 焦点与版本信息
 
 - 调整方向导航的同区域查找与边界回退，改善底部播放栏和其他焦点区域间的遥控器操作。
-- 候选应用版本为 `1.7.3+10707`。发布前仍需完成独立审查、签名 Android 构建和约定设备验证。
+- 应用版本为 `1.7.3+10707`。
 
-## 验收范围
+## 验证范围
 
-播放与焦点回归测试使用 Flutter 测试环境和模拟播放器。真实 mpv 音频时序、电视图形驱动表现和遥控器实机体验仍待验证。签名 APK、GitHub Release 和设备验收结果应在完成后另行记录。
+- Flutter 全量回归 305 项通过，0 跳过；播放/gapless 专项 45 项、TV 焦点专项 35 项、动态背景与色板/设置 22 项通过。
+- GitHub Actions 对 arm64-v8a、armeabi-v7a 和 x86_64 均完成签名构建。发布证书 SHA-256、包名、版本、单 ABI 目录、核心库与 ELF 架构均通过严格校验。
+- 播放与焦点自动化使用 Flutter 测试环境和模拟播放器。真实 mpv 音频时序、特定电视图形驱动表现和遥控器实机体验需按设备另行验收。
 
 
 ---
 
 ## English
 
-This candidate is based on the published v1.7.2 release. A GitHub Release and device acceptance are still pending.
+This version is based on the published v1.7.2 release. The app version is `1.7.3+10707`. It provides single-ABI APKs for arm64-v8a, armeabi-v7a and x86_64.
 
 ### Playback page background
 
@@ -45,8 +47,10 @@ This candidate is based on the published v1.7.2 release. A GitHub Release and de
 ### TV focus and version
 
 - Adjust directional navigation within a focus area and its boundary fallback to improve remote control movement around the bottom playback bar and other focus areas.
-- The candidate app version is `1.7.3+10707`. Independent review, a signed Android build, and the planned device verification remain before release.
+- The app version is `1.7.3+10707`.
 
 ### Verification scope
 
-Playback and focus regressions use Flutter tests and a simulated player. Real mpv audio timing, TV graphics-driver behavior, and remote-control use on a physical TV remain to be verified. Record signed APK, GitHub Release, and device acceptance results after those steps are completed.
+- All 305 Flutter tests passed with no skips. The focused playback/gapless suite passed 45 tests, TV focus passed 35 tests, and dynamic-background, palette and settings tests passed 22 tests.
+- GitHub Actions built signed APKs for arm64-v8a, armeabi-v7a and x86_64. The release-certificate SHA-256, package name, version, single-ABI contents, core libraries and ELF architectures passed strict checks.
+- Automated playback and focus regressions use Flutter tests and a simulated player. Real mpv audio timing, individual TV graphics drivers and physical remote-control behavior require device-specific validation.

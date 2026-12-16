@@ -38,19 +38,18 @@
 
 ## 0. What's new & feature overview
 
-### 0.1 v1.7.3+10707 in development
+### 0.1 v1.7.3+10707
 
-This development branch is based on the published v1.7.2 release. Its candidate version is
-`1.7.3+10707`. The work fixes asynchronous stop and gapless-playback races and adjusts TV
-directional-focus boundaries. The playback page uses compatibility rendering for its dynamic
-background by default. To use the original project’s animated MeshGradient effect, turn off
-“Dynamic background compatibility mode” in Playback settings. Advanced rendering depends on
-device shader support. Re-enable compatibility mode if the image renders incorrectly. See the
-[v1.7.3 change log](CHANGELOG_v1.7.3.md) for details.
+This version is based on the published v1.7.2 release. It fixes asynchronous stop and
+gapless-playback races and adjusts TV directional-focus boundaries. The playback page uses
+compatibility rendering for its dynamic background by default. To use the original project’s
+animated MeshGradient effect, turn off “Dynamic background compatibility mode” in Playback
+settings. Advanced rendering depends on device shader support. Re-enable compatibility mode if
+the image renders incorrectly. See the [v1.7.3 change log](CHANGELOG_v1.7.3.md) for details.
 
-The candidate still needs a signed Android build and device verification before release. No
-installable v1.7.3 APK is available yet. See [Releases](https://github.com/midi-HL/myune_music_android_tv/releases)
-for published versions.
+Refer to [GitHub Releases](https://github.com/midi-HL/myune_music_android_tv/releases) for
+signed APKs, ABI details and SHA-256 values. GPU rendering and remote-control behavior can vary
+by TV and should be evaluated on the device in use.
 
 ### v1.7.0 and earlier changes
 
@@ -155,8 +154,8 @@ and the existing phone behaviour (immersive mode, UI scaling, SAF) is unchanged.
 | Original upstream README | [UPSTREAM_README.md](UPSTREAM_README.md) (preserved verbatim) |
 | **This fork's repository** | [github.com/midi-HL/myune_music_android_tv](https://github.com/midi-HL/myune_music_android_tv) |
 | This fork's license | **Apache License 2.0** (same as upstream) |
-| Latest published stable version | `1.7.2` |
-| Candidate on this development branch | `1.7.3+10707` (see `pubspec.yaml` and in-app version info) |
+| Previous release baseline | `1.7.2` |
+| App version on this branch | `1.7.3+10707` (see `pubspec.yaml` and in-app version info) |
 
 The **full upstream commit history is preserved** (no squash, no history rewrite). All port
 work is recorded as additional commits and tags so it can be rolled back at any time. See
