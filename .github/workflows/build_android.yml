@@ -52,10 +52,14 @@ jobs:
         run: go test -mod=readonly ./internal/... -count=1
       - name: Test Python OAuth helper
         run: python3 -m unittest discover -s tools -p 'test_*.py' -v
+      - name: Test Android APK verification gates
+        run: python3 ci/test_verify_android_apk.py
 
   build:
     needs: test
     runs-on: ubuntu-latest
+    env:
+      ANDROID_ABI: ${{ matrix.abi }}
     strategy:
       fail-fast: false
       matrix:
@@ -136,6 +140,35 @@ jobs:
               --no-pub .
           fi
           mv pubspec.lock.bak pubspec.lock
+          # Constrain Android packaging and native dependency variants to the
+          # same ABI as Flutter/Rust. --target-platform alone still allowed
+          # several AAR-provided shared libraries for other ABIs into the APK.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+
+          gradle = Path("android/app/build.gradle.kts")
+          text = gradle.read_text(encoding="utf-8")
+          marker = "        // android-port:abi-filter\n"
+          block = (
+              marker
+              + "        ndk {\n"
+              + '            abiFilters.add(System.getenv("ANDROID_ABI") '
+              + '?: error("ANDROID_ABI must be set"))\n'
+              + "        }\n"
+          )
+          if marker in text:
+              if block not in text:
+                  raise SystemExit("existing Android ABI filter differs from this workflow")
+              print("Android ABI filter already configured")
+          else:
+              anchor = "    defaultConfig {\n"
+              if text.count(anchor) != 1:
+                  raise SystemExit("cannot locate exactly one android defaultConfig block")
+              text = text.replace(anchor, anchor + block, 1)
+              gradle.write_text(text, encoding="utf-8")
+              print("configured Android ABI filter:", os.environ["ANDROID_ABI"])
+          PY
           # 注入 SAF / ContentResolver 原生通道（目录树选择、持久权限、递归音频枚举）。
           mkdir -p android/app/src/main/kotlin/com/midihl/myune_music_android
           cp ci/MainActivity.kt \
@@ -412,30 +445,29 @@ jobs:
 
       - name: Build APK (${{ matrix.abi }}, release)
         run: |
+          test -n "$ANDROID_ABI"
           flutter build apk --release --target-platform "${{ matrix.target }}"
           apk="build/app/outputs/flutter-apk/app-release.apk"
-          mv "$apk" "build/app/outputs/flutter-apk/myune-music-${{ matrix.abi }}-release.apk"
+          mv "$apk" "build/app/outputs/flutter-apk/myune-music-${ANDROID_ABI}-release.apk"
 
       - name: Inspect APK
         run: |
           ls -lh build/app/outputs/flutter-apk/
           sha256sum build/app/outputs/flutter-apk/*.apk
           apksigner="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
-          for apk in build/app/outputs/flutter-apk/*.apk; do
-            certs=$("$apksigner" verify --print-certs "$apk" 2>&1)
-            echo "$certs" | head -12
-            # 必须是我们自己的固定 release 证书，不允许出现 Android Debug 证书。
-            if echo "$certs" | grep -qi "CN=Android Debug"; then
-              echo "::error::$apk 使用了 debug 签名，拒绝出包"
-              exit 1
-            fi
-            if ! echo "$certs" | grep -qi "StarNote TV"; then
-              echo "::error::$apk 未使用固定 release 签名（未找到 StarNote TV 证书）"
-              exit 1
-            fi
-            unzip -l "$apk" | grep -F "lib/${{ matrix.abi }}/libmpv.so"
-            unzip -l "$apk" | grep -F "lib/${{ matrix.abi }}/librust_lib_myune_music.so"
-          done
+          aapt="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt"
+          apk="build/app/outputs/flutter-apk/myune-music-${ANDROID_ABI}-release.apk"
+          test -f "$apk"
+          apk_count=$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' | wc -l)
+          if [ "$apk_count" -ne 1 ]; then
+            echo "::error::Expected one APK for $ANDROID_ABI, found $apk_count"
+            exit 1
+          fi
+          python3 ci/verify_android_apk.py \
+            --apk "$apk" \
+            --abi "$ANDROID_ABI" \
+            --aapt "$aapt" \
+            --apksigner "$apksigner"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

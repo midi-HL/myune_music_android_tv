@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:mpv_audio_kit/mpv_audio_kit.dart';
 
 import '../network/remote_media_registry.dart';
@@ -59,6 +60,9 @@ class AudioService {
   final Player _player;
 
   Player get player => _player;
+
+  @visibleForTesting
+  AudioService.withPlayer(this._player);
 
   AudioService()
     : _player = Player(
@@ -173,18 +177,26 @@ class AudioService {
   }
 
   // 替换 mpv playlist 中的预备项（index 1）
-  Future<void> replaceNext(String? nextPath) async {
+  Future<void> replaceNext(
+    String? nextPath, {
+    bool Function()? shouldContinue,
+  }) async {
     try {
       // 先移除旧的预备项（如果有）
       final playlist = _player.state.playlist;
+      if (playlist.index != 0 || playlist.items.isEmpty) return;
+      if (shouldContinue?.call() == false) return;
+      final next = nextPath == null
+          ? null
+          : RemoteMediaRegistry.normalizePlayablePath(nextPath);
       if (playlist.items.length > 1) {
+        if (playlist.items[1].uri == next) return;
         await _player.remove(1);
+        if (shouldContinue?.call() == false) return;
       }
       // 追加新的预备项
-      if (nextPath != null) {
-        await _player.add(
-          Media(RemoteMediaRegistry.normalizePlayablePath(nextPath)),
-        );
+      if (next != null) {
+        await _player.add(Media(next));
       }
     } catch (e) {
       //

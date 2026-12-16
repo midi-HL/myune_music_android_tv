@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mpv_audio_kit/mpv_audio_kit.dart' as mpv;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -76,12 +75,16 @@ class _FakeAudio implements AudioService {
   @override
   Future<void> disableGapless() async {}
   @override
-  Future<void> replaceNext(String? path) async {
+  Future<void> replaceNext(
+    String? path, {
+    bool Function()? shouldContinue,
+  }) async {
     replacements.add(path);
     if (replacementStarted?.isCompleted == false) {
       replacementStarted!.complete();
     }
     if (replacementReleased != null) await replacementReleased!.future;
+    if (shouldContinue?.call() == false) return;
     final previous = player.state.playlist;
     final items = previous.items.take(1).toList();
     if (path != null) items.add(mpv.Media(path));

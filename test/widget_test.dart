@@ -13,8 +13,9 @@ void main() {
       multiLine: true,
     ).firstMatch(pubspec);
     expect(match, isNotNull);
-    expect(match!.group(1), TvAppInfo.version);
-    expect(int.parse(match.group(2)!), greaterThan(1));
+    expect(match!.group(1), '1.7.3');
+    expect(match.group(1), TvAppInfo.version);
+    expect(match.group(2), '10707');
   });
 
   Future<double> scaleFor(WidgetTester tester, Size size, double visual) async {

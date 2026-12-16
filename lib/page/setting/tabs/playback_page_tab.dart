@@ -39,6 +39,22 @@ class PlaybackPageTab extends StatelessWidget {
             context.read<SettingsProvider>().setEnableDynamicBackground(value);
           },
         ),
+        SwitchListTile(
+          key: const ValueKey('dynamic_background_compatibility_mode'),
+          title: const Text('动态背景兼容模式（推荐）'),
+          subtitle: const Text(
+            '默认开启以适配更多电视。关闭后使用原项目 MeshGradient 高级渲染，'
+            '可能增加 GPU 占用，部分设备可能无法正常显示。',
+          ),
+          value: settings.dynamicBackgroundCompatibilityMode,
+          onChanged: settings.enableDynamicBackground
+              ? (value) {
+                  context
+                      .read<SettingsProvider>()
+                      .setDynamicBackgroundCompatibilityMode(value);
+                }
+              : null,
+        ),
         // 自动隐藏部分组件
         SwitchListTile(
           title: const Row(

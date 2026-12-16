@@ -75,7 +75,14 @@ class _PlayPageArrowAction extends Action<_PlayPageArrowIntent> {
 // 公共模糊背景组件
 class BackgroundBlurWidget extends StatefulWidget {
   final Widget child;
-  const BackgroundBlurWidget({super.key, required this.child});
+  @visibleForTesting
+  final ArtworkColorExtractor? colorExtractor;
+
+  const BackgroundBlurWidget({
+    super.key,
+    required this.child,
+    this.colorExtractor,
+  });
 
   @override
   State<BackgroundBlurWidget> createState() => _BackgroundBlurWidgetState();
@@ -90,7 +97,9 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
   @override
   void initState() {
     super.initState();
-    _paletteCache = ArtworkPaletteCache(extract: _extractArtworkColors);
+    _paletteCache = ArtworkPaletteCache(
+      extract: widget.colorExtractor ?? _extractArtworkColors,
+    );
     _animationController = AnimationController(
       duration: const Duration(seconds: 20),
       vsync: this,
@@ -104,11 +113,16 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
     super.dispose();
   }
 
-  void _checkAndUpdateColors(Song? song, bool isDarkTheme) {
+  void _checkAndUpdateColors(
+    Song? song,
+    bool isDarkTheme, {
+    required bool compatibilityMode,
+  }) {
     final pending = _paletteCache.update(
       songPath: song?.filePath,
       artwork: song?.albumArt,
       isDarkTheme: isDarkTheme,
+      legacyMeshPalette: !compatibilityMode,
     );
     if (pending == null) return;
     // _load 的 async Future 保证回调在 build 返回之后执行。
@@ -141,15 +155,26 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
               ]);
   }
 
-  void _manageAnimation(bool shouldAnimate) {
-    if (shouldAnimate) {
-      if (!_animationController.isAnimating) {
-        _animationController.repeat();
-      }
-    } else {
+  bool? _compatibilityAnimationMode;
+
+  void _manageAnimation(bool shouldAnimate, {required bool compatibilityMode}) {
+    if (!shouldAnimate) {
+      _compatibilityAnimationMode = null;
       if (_animationController.isAnimating) {
         _animationController.stop();
       }
+      return;
+    }
+    if (!_animationController.isAnimating ||
+        _compatibilityAnimationMode != compatibilityMode) {
+      if (_animationController.isAnimating) _animationController.stop();
+      _compatibilityAnimationMode = compatibilityMode;
+      _animationController.duration = Duration(
+        seconds: compatibilityMode ? 20 : 10,
+      );
+      // Compatibility mode has a continuous 0..1 loop. Advanced mode restores
+      // the original mesh animation's 0..1..0 motion.
+      _animationController.repeat(reverse: !compatibilityMode);
     }
   }
 
@@ -158,6 +183,8 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
     final settings = context.watch<SettingsProvider>();
     final useBlurBackground = settings.useBlurBackground;
     final enableDynamicBackground = settings.enableDynamicBackground;
+    final dynamicBackgroundCompatibilityMode =
+        settings.dynamicBackgroundCompatibilityMode;
 
     final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
 
@@ -171,11 +198,20 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
               enableDynamicBackground &&
                   useBlurBackground &&
                   currentSong?.albumArt != null,
+              compatibilityMode: dynamicBackgroundCompatibilityMode,
             );
           }
         });
 
-        _checkAndUpdateColors(currentSong, isDarkTheme);
+        if (enableDynamicBackground &&
+            useBlurBackground &&
+            currentSong?.albumArt != null) {
+          _checkAndUpdateColors(
+            currentSong,
+            isDarkTheme,
+            compatibilityMode: dynamicBackgroundCompatibilityMode,
+          );
+        }
         // 当没有封面图或用户未启用模糊背景时，使用纯色背景
         if (currentSong?.albumArt == null || !useBlurBackground) {
           return Container(
@@ -195,6 +231,7 @@ class _BackgroundBlurWidgetState extends State<BackgroundBlurWidget>
                 isDarkTheme: isDarkTheme,
                 artwork: currentSong!.albumArt!,
                 textureBlurSigma: 40 / UiScaleScope.of(context).clamp(0.5, 1.5),
+                compatibilityMode: dynamicBackgroundCompatibilityMode,
               ),
               if (child != null) child,
             ],

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesh_gradient/mesh_gradient.dart';
 import 'package:myune_music/widgets/song_detail_page/animated_album_background.dart';
 import 'package:myune_music/widgets/song_detail_page/artwork_palette_cache.dart';
 
@@ -311,5 +312,40 @@ void main() {
     await tester.pumpWidget(_background(animation, dark: true));
     final dark = await _pixels(tester);
     expect(dark, isNot(orderedEquals(light)));
+  });
+
+  testWidgets('advanced mode restores the animated mesh shader', (
+    tester,
+  ) async {
+    final controller = AnimationController(
+      vsync: tester,
+      duration: const Duration(seconds: 10),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: 320,
+            height: 180,
+            child: AnimatedAlbumBackground(
+              animation: controller,
+              colors: _colors,
+              backgroundColor: const Color(0xFF121620),
+              isDarkTheme: true,
+              compatibilityMode: false,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(MeshGradient), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(find.byKey(AnimatedAlbumBackground.textureKey), findsNothing);
+    controller.repeat(reverse: true);
+    await tester.pump(const Duration(seconds: 1));
+    controller.stop();
+    expect(tester.takeException(), isNull);
   });
 }

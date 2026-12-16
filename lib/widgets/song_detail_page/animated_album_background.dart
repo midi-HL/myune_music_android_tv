@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:mesh_gradient/mesh_gradient.dart';
 
 /// Soft, moving album colours using the engine's standard radial gradients.
 ///
@@ -20,6 +21,7 @@ class AnimatedAlbumBackground extends StatelessWidget {
     required this.isDarkTheme,
     this.artwork,
     this.textureBlurSigma = 40,
+    this.compatibilityMode = true,
   });
 
   final Animation<double> animation;
@@ -28,6 +30,7 @@ class AnimatedAlbumBackground extends StatelessWidget {
   final bool isDarkTheme;
   final Uint8List? artwork;
   final double textureBlurSigma;
+  final bool compatibilityMode;
 
   static const compositeKey = ValueKey('album-background-composite');
   static const textureKey = ValueKey('album-background-texture');
@@ -44,7 +47,7 @@ class AnimatedAlbumBackground extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               ColoredBox(color: backgroundColor.withAlpha(255)),
-              if (artwork != null)
+              if (compatibilityMode && artwork != null)
                 RepaintBoundary(
                   key: textureKey,
                   child: Opacity(
@@ -66,26 +69,87 @@ class AnimatedAlbumBackground extends StatelessWidget {
                     ),
                   ),
                 ),
-              RepaintBoundary(
-                key: colorFieldKey,
-                child: CustomPaint(
-                  painter: _AlbumBackgroundPainter(
-                    animation: animation,
-                    colors: colors,
-                    isDarkTheme: isDarkTheme,
+              if (compatibilityMode)
+                RepaintBoundary(
+                  key: colorFieldKey,
+                  child: CustomPaint(
+                    painter: _AlbumBackgroundPainter(
+                      animation: animation,
+                      colors: colors,
+                      isDarkTheme: isDarkTheme,
+                    ),
+                    child: const SizedBox.expand(),
                   ),
-                  child: const SizedBox.expand(),
+                )
+              else
+                _AdvancedMeshBackground(
+                  animation: animation,
+                  colors: colors,
+                  isDarkTheme: isDarkTheme,
                 ),
-              ),
               ColoredBox(
                 color: backgroundColor.withValues(
-                  alpha: isDarkTheme ? 0.4 : 0.3,
+                  alpha: compatibilityMode
+                      ? (isDarkTheme ? 0.4 : 0.3)
+                      : (isDarkTheme ? 0.4 : 0.6),
                 ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AdvancedMeshBackground extends StatelessWidget {
+  const _AdvancedMeshBackground({
+    required this.animation,
+    required this.colors,
+    required this.isDarkTheme,
+  });
+
+  final Animation<double> animation;
+  final List<Color> colors;
+  final bool isDarkTheme;
+
+  static const _gridPositions = [
+    Offset(0.15, 0.2),
+    Offset(0.85, 0.15),
+    Offset(0.2, 0.85),
+    Offset(0.8, 0.8),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, _) {
+        final time = animation.value * 2 * math.pi;
+        final points = List<MeshGradientPoint>.generate(_gridPositions.length, (
+          i,
+        ) {
+          final phase = switch (i) {
+            0 => (math.sin(time), math.cos(time * 1.2)),
+            1 => (math.cos(time * 0.9), math.sin(time * 1.1)),
+            2 => (math.sin(time * 1.3), math.sin(time * 0.8)),
+            _ => (math.cos(time * 1.1), math.cos(time * 1.4)),
+          };
+          const amplitude = 0.35;
+          final position = _gridPositions[i];
+          return MeshGradientPoint(
+            position: Offset(
+              (position.dx + amplitude * phase.$1).clamp(0.0, 1.0),
+              (position.dy + amplitude * phase.$2).clamp(0.0, 1.0),
+            ),
+            color: colors[i].withValues(alpha: isDarkTheme ? 0.28 : 1.0),
+          );
+        });
+        return MeshGradient(
+          points: points,
+          options: MeshGradientOptions(blend: 4, noiseIntensity: 0.1),
+        );
+      },
     );
   }
 }

@@ -46,6 +46,8 @@ class SettingsProvider with ChangeNotifier {
   static const _hiddenPagesKey = 'hiddenPages'; // 隐藏页面设置的 key
   static const _enableDynamicBackgroundKey =
       'enableDynamicBackground'; // 动态背景设置的 key
+  static const _dynamicBackgroundCompatibilityModeKey =
+      'dynamicBackgroundCompatibilityMode';
   static const _audioDeviceNameKey = 'audio_device_name';
   static const _audioDeviceDescKey = 'audio_device_desc';
   static const _audioDeviceIsAutoKey = 'audio_device_is_auto';
@@ -89,6 +91,7 @@ class SettingsProvider with ChangeNotifier {
   double _lyricBlurStrength = 4.0; // 歌词模糊强度（与桌面端一致），范围 1.0~4.0
   bool _showAlbumName = false; // 默认不显示专辑名称
   bool _enableDynamicBackground = false; // 默认不启用动态背景
+  bool _dynamicBackgroundCompatibilityMode = true;
   bool _audioDeviceIsAuto = true; // 默认音频设备为自动
   String? _audioDeviceName; // 音频设备名称
   String? _audioDeviceDesc; // 音频设备描述
@@ -153,6 +156,8 @@ class SettingsProvider with ChangeNotifier {
   bool get showTaskbarProgress => _showTaskbarProgress; // 获取任务栏进度显示设置
   bool get showAlbumName => _showAlbumName; // 获取显示专辑名称设置
   bool get enableDynamicBackground => _enableDynamicBackground; // 获取动态背景设置
+  bool get dynamicBackgroundCompatibilityMode =>
+      _dynamicBackgroundCompatibilityMode;
 
   bool get enableOnlineLyrics => _enableOnlineLyrics;
   String get primaryLyricSource => _primaryLyricSource; // 获取主要歌词源
@@ -255,6 +260,8 @@ class SettingsProvider with ChangeNotifier {
         prefs.getBool(_showTaskbarProgressKey) ?? false; // 加载任务栏进度显示设置
     _enableDynamicBackground =
         prefs.getBool(_enableDynamicBackgroundKey) ?? false; // 加载动态背景设置
+    _dynamicBackgroundCompatibilityMode =
+        prefs.getBool(_dynamicBackgroundCompatibilityModeKey) ?? true;
 
     _audioDeviceIsAuto = prefs.getBool(_audioDeviceIsAutoKey) ?? true;
     _audioDeviceName = prefs.getString(_audioDeviceNameKey);
@@ -505,6 +512,14 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_enableDynamicBackgroundKey, value);
+  }
+
+  Future<void> setDynamicBackgroundCompatibilityMode(bool value) async {
+    if (_dynamicBackgroundCompatibilityMode == value) return;
+    _dynamicBackgroundCompatibilityMode = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_dynamicBackgroundCompatibilityModeKey, value);
   }
 
   void setAudioDevice(String name, String desc) async {

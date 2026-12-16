@@ -118,7 +118,11 @@ class _Audio implements AudioService {
   Future<void> enableGapless() async {}
 
   @override
-  Future<void> replaceNext(String? path) async {
+  Future<void> replaceNext(
+    String? path, {
+    bool Function()? shouldContinue,
+  }) async {
+    if (shouldContinue?.call() == false) return;
     replacements.add(path);
     player.state = player.state.copyWith(
       playlist: mpv.Playlist([

@@ -26,6 +26,7 @@ class ArtworkPaletteCache {
     required String? songPath,
     required Uint8List? artwork,
     required bool isDarkTheme,
+    bool legacyMeshPalette = false,
   }) {
     if (_disposed) return null;
 
@@ -38,7 +39,12 @@ class ArtworkPaletteCache {
       return null;
     }
 
-    final next = _PaletteRequest(songPath, artwork, isDarkTheme);
+    final next = _PaletteRequest(
+      songPath,
+      artwork,
+      isDarkTheme,
+      legacyMeshPalette,
+    );
     if (_request?.matches(next) ?? false) return null;
 
     _request = next;
@@ -54,17 +60,23 @@ class ArtworkPaletteCache {
 
       final adjusted = rawColors.take(4).map((color) {
         final hsl = HSLColor.fromColor(color);
-        return hsl
-            .withLightness(
-              request.isDarkTheme
+        final lightness = request.legacyMeshPalette
+            ? (request.isDarkTheme
+                  ? hsl.lightness.clamp(0.08, 0.18)
+                  : hsl.lightness.clamp(0.35, 0.55))
+            : (request.isDarkTheme
                   ? hsl.lightness.clamp(0.22, 0.34)
-                  : hsl.lightness.clamp(0.35, 0.55),
-            )
-            .withSaturation(
-              request.isDarkTheme
+                  : hsl.lightness.clamp(0.35, 0.55));
+        final saturation = request.legacyMeshPalette
+            ? (request.isDarkTheme
+                  ? hsl.saturation.clamp(0.18, 0.35)
+                  : hsl.saturation.clamp(0.18, 0.38))
+            : (request.isDarkTheme
                   ? hsl.saturation.clamp(0.32, 0.58)
-                  : hsl.saturation.clamp(0.28, 0.50),
-            )
+                  : hsl.saturation.clamp(0.28, 0.50));
+        return hsl
+            .withLightness(lightness)
+            .withSaturation(saturation)
             .toColor();
       }).toList();
       while (adjusted.length < 4) {
@@ -86,15 +98,22 @@ class ArtworkPaletteCache {
 }
 
 class _PaletteRequest {
-  const _PaletteRequest(this.songPath, this.artwork, this.isDarkTheme);
+  const _PaletteRequest(
+    this.songPath,
+    this.artwork,
+    this.isDarkTheme,
+    this.legacyMeshPalette,
+  );
 
   final String songPath;
   final Uint8List artwork;
   final bool isDarkTheme;
+  final bool legacyMeshPalette;
 
   bool matches(_PaletteRequest other) {
     return songPath == other.songPath &&
         identical(artwork, other.artwork) &&
-        isDarkTheme == other.isDarkTheme;
+        isDarkTheme == other.isDarkTheme &&
+        legacyMeshPalette == other.legacyMeshPalette;
   }
 }

@@ -38,17 +38,19 @@
 
 ## 0. What's new & feature overview
 
-### 0.1 v1.7.1 audit candidate
+### 0.1 v1.7.3+10707 in development
 
-This patch addresses directional navigation, editing and Back behavior, playback
-queue state and stale asynchronous work, network favorites, and Drive pairing.
-The Android package and in-app version now agree on `1.7.1` (versionCode `10703`),
-using the existing signing certificate.
+This development branch is based on the published v1.7.2 release. Its candidate version is
+`1.7.3+10707`. The work fixes asynchronous stop and gapless-playback races and adjusts TV
+directional-focus boundaries. The playback page uses compatibility rendering for its dynamic
+background by default. To use the original project’s animated MeshGradient effect, turn off
+“Dynamic background compatibility mode” in Playback settings. Advanced rendering depends on
+device shader support. Re-enable compatibility mode if the image renders incorrectly. See the
+[v1.7.3 change log](CHANGELOG_v1.7.3.md) for details.
 
-Dart analysis, business/widget regression tests and Go/Python pairing tests now
-precede the three APK builds. Device, remote, IME and real-account playback
-checks are pending while the emulator is used by another session. Published
-stable releases remain listed in Releases. See [patch notes](CHANGELOG_v1.7.1.md).
+The candidate still needs a signed Android build and device verification before release. No
+installable v1.7.3 APK is available yet. See [Releases](https://github.com/midi-HL/myune_music_android_tv/releases)
+for published versions.
 
 ### v1.7.0 and earlier changes
 
@@ -153,7 +155,8 @@ and the existing phone behaviour (immersive mode, UI scaling, SAF) is unchanged.
 | Original upstream README | [UPSTREAM_README.md](UPSTREAM_README.md) (preserved verbatim) |
 | **This fork's repository** | [github.com/midi-HL/myune_music_android_tv](https://github.com/midi-HL/myune_music_android_tv) |
 | This fork's license | **Apache License 2.0** (same as upstream) |
-| This fork's version | `1.7.0` (see `lib/tv/tv_app_info.dart`) |
+| Latest published stable version | `1.7.2` |
+| Candidate on this development branch | `1.7.3+10707` (see `pubspec.yaml` and in-app version info) |
 
 The **full upstream commit history is preserved** (no squash, no history rewrite). All port
 work is recorded as additional commits and tags so it can be rolled back at any time. See
@@ -169,8 +172,8 @@ version:
 - Lyrics: embedded lyrics, external `lrc / yrc / qrc / krc`, word-by-word lyrics, online
   lyric sources, translation / romanisation lines, lyric display settings
 - Playback: `mpv_audio_kit` + libmpv, effects / equaliser, ReplayGain, play modes, seeking
-- Player page: word-by-word lyrics, animated `MeshGradient` background, blurred cover art,
-  playing-queue drawer
+- Player page: word-by-word lyrics, a dynamic background with compatibility rendering by
+  default and an optional `MeshGradient` advanced mode, blurred cover art, and the playing-queue drawer
 - Appearance: Material 3, theme colours, custom fonts and backgrounds, page visibility settings
 - Metadata: Rust + `flutter_rust_bridge` / `cargokit` for covers, duration and embedded tags
 - Extras: fuzzy / pinyin / initial-letter search, local playback statistics, audio analysis page

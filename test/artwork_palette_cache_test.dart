@@ -106,6 +106,33 @@ void main() {
     },
   );
 
+  test('mesh mode restores the original palette limits', () async {
+    final compatible = update('/A', artworkA, dark: true)!;
+    extract.requests[0].complete([_red]);
+    expect(await compatible, isTrue);
+    final compatibleColor = cache.colors!.first;
+
+    final meshMode = cache.update(
+      songPath: '/A',
+      artwork: artworkA,
+      isDarkTheme: true,
+      legacyMeshPalette: true,
+    )!;
+    expect(extract.requests, hasLength(2));
+    extract.requests[1].complete([_red]);
+    expect(await meshMode, isTrue);
+    final meshColor = cache.colors!.first;
+    expect(meshColor, isNot(compatibleColor));
+    expect(
+      HSLColor.fromColor(meshColor).lightness,
+      inInclusiveRange(0.078, 0.182),
+    );
+    expect(
+      HSLColor.fromColor(meshColor).saturation,
+      inInclusiveRange(0.176, 0.354),
+    );
+  });
+
   test(
     'new artwork at the same path supersedes an in-flight extraction',
     () async {

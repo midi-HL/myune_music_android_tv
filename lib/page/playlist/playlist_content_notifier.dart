@@ -132,8 +132,13 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // --- 播放器相关 ---
   final AudioService _audioService;
+  late final Future<Song> Function(String) _prepareSongForPlayback;
   final LatestOperation _playbackOperation = LatestOperation();
   final PlaybackIntent _playbackIntent = PlaybackIntent();
+  // A selection supersedes old events immediately, before mpv opens the file.
+  int? _openedRequest;
+  bool get _hasOpenedMedia =>
+      !_disposed && _openedRequest == _playbackOperation.revision;
   int _playlistLoadRevision = 0;
   bool _disposed = false;
   bool _playbackPreparing = false;
@@ -152,7 +157,6 @@ class PlaylistContentNotifier extends ChangeNotifier {
   Song? _viewingSong; // 当前在详情页查看的歌曲
   Song? get viewingSong => _viewingSong ?? _currentSong;
 
-  bool _isAutoPlaying = false; // 是否为自动播放（播放完成后的自动切换）
   bool _stopAfterQueue = false; // 播完当前队列后是否暂停
 
   bool get stopAfterQueue => _stopAfterQueue;
@@ -386,7 +390,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // --- 无缝播放相关 ---
   bool _gaplessEnabled = false; // 是否启用无缝播放
-  bool _isGaplessTransitioning = false; // 防止重入的标记
+  String? _preloadedPath;
+  int? _gaplessRequest;
+  bool get _isGaplessTransitioning =>
+      _gaplessRequest == _playbackOperation.revision;
 
   DateTime? _lastDeviceErrorLogged;
   // 限制日志写入间隔
@@ -399,6 +406,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   ) : _playlistManager = PlaylistManager(),
       _audioService = AudioService(),
       _extractArtworkColor = _defaultExtractArtworkColor {
+    _prepareSongForPlayback = _loadSongForPlayback;
     _initializeThemeAndLyrics();
     _runtimeInitialized = true;
     _setupMediaPlayerListeners(); // 设置 media-kit 的监听器
@@ -425,6 +433,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
     Playlist? playingPlaylist,
     int playingSongIndex = -1,
     PlaylistManager? playlistManager,
+    Future<Song> Function(String)? prepare,
+    LyricsHandler? lyrics,
+    bool listenToPlayer = false,
   }) : _playlistManager = playlistManager ?? PlaylistManager(),
        _audioService = audioService,
        _extractArtworkColor = extractArtworkColor {
@@ -436,18 +447,29 @@ class PlaylistContentNotifier extends ChangeNotifier {
     );
     _playingPlaylist = playingPlaylist;
     _playingSongIndex = playingSongIndex;
-    _initializeThemeAndLyrics();
+    final songs = playingPlaylist?.songs;
+    if (songs != null &&
+        playingSongIndex >= 0 &&
+        playingSongIndex < songs.length) {
+      _currentSong = songs[playingSongIndex];
+      _openedRequest = _playbackOperation.revision;
+    }
+    _prepareSongForPlayback = prepare ?? _loadSongForPlayback;
+    _initializeThemeAndLyrics(lyrics);
+    if (listenToPlayer) _listenForPlaybackChanges();
   }
 
-  void _initializeThemeAndLyrics() {
+  void _initializeThemeAndLyrics([LyricsHandler? lyrics]) {
     _dynamicColorEnabled = _settingsProvider.useDynamicColor;
     _settingsProvider.addListener(_onDynamicColorSettingChanged);
-    _lyricsHandler = LyricsHandler(
-      settingsProvider: _settingsProvider,
-      notificationService: _notificationService,
-      notifyListeners: notifyListeners,
-      getCurrentSong: () => _currentSong,
-    );
+    _lyricsHandler =
+        lyrics ??
+        LyricsHandler(
+          settingsProvider: _settingsProvider,
+          notificationService: _notificationService,
+          notifyListeners: notifyListeners,
+          getCurrentSong: () => _currentSong,
+        );
   }
 
   void _onDynamicColorSettingChanged() {
@@ -858,9 +880,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
     _audioService.dispose();
   }
 
-  void _setupMediaPlayerListeners() {
+  void _listenForPlaybackChanges() {
     _audioService.player.stream.playing.listen((playing) {
-      if (_disposed) return;
+      if (!_hasOpenedMedia || playing != _audioService.player.state.playing)
+        return;
       _isPlaying = playing; // 更新内部状态
       if (playing) {
         PlaybackTracker().resumeTracking();
@@ -871,25 +894,43 @@ class PlaylistContentNotifier extends ChangeNotifier {
     });
 
     _audioService.player.stream.completed.listen((completed) async {
-      if (completed) {
-        _isPlaying = false; // 更新内部状态
-        notifyListeners();
-        _isAutoPlaying = true; // 标记为自动播放
-        await _playNextLogic(automatic: true);
-        _isAutoPlaying = false; // 重置标记
-      }
+      if (!completed || !_hasOpenedMedia || _isGaplessTransitioning) return;
+      // mpv publishes the state before the broadcast event. A delayed bool
+      // has no track identifier, so check that the current file really ended.
+      final state = _audioService.player.state;
+      final native = state.playlist;
+      if (!state.completed ||
+          native.items.length != 1 ||
+          _playingIdentity(native.items.single.uri) !=
+              _playingIdentity(_currentSong!.filePath))
+        return;
+      final request = _playbackOperation.revision;
+      _isPlaying = false;
+      notifyListeners();
+      if (_disposed ||
+          !_playbackOperation.isCurrent(request) ||
+          !_playbackIntent.playRequested)
+        return;
+      await _playNextLogic(automatic: true);
     });
 
     _audioService.player.stream.playlist.listen((playlist) {
-      if (!_gaplessEnabled) return;
-      // 检测 mpv 是否自动过渡到了 playlist 的第二首
-      // playlist.index 变为 1 说明 mpv 切了歌
-      if (playlist.index == 1 && playlist.items.length >= 2) {
-        _handleGaplessTransition();
+      // Disabling gapless cannot undo a preload that mpv has already entered.
+      // Reconcile that track even when the setting changed before this event
+      // was delivered. The handler validates both native paths and the logical
+      // cursor before committing anything.
+      if (_hasOpenedMedia &&
+          playlist.index == 1 &&
+          playlist == _audioService.player.state.playlist) {
+        unawaited(_handleGaplessTransition());
       }
     });
+  }
 
+  void _setupMediaPlayerListeners() {
+    _listenForPlaybackChanges();
     _audioService.player.stream.position.listen((position) {
+      if (!_hasOpenedMedia) return;
       _currentPosition = position; // 更新当前位置
       _lyricsHandler.updateLyricLine(position);
 
@@ -897,6 +938,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
     });
 
     _audioService.player.stream.duration.listen((duration) {
+      if (!_hasOpenedMedia) return;
       _totalDuration = duration; // 更新总时长
       // notifyListeners();
     });
@@ -1210,7 +1252,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   // 为播放准备完整元数据（包括封面等）
-  Future<Song> _prepareSongForPlayback(String filePath) async {
+  Future<Song> _loadSongForPlayback(String filePath) async {
     // 首先获取基础元数据
     final Song basicSong = await _parseSongMetadata(filePath);
     // 网络流没有本地封面，也不该把 http:// 交给 Rust 读标签。以前这里直接
@@ -2424,8 +2466,12 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
   // --- 播放控制 ---
   Future<void> play() async {
+    // stop unloads media. Only an explicit selection may reopen the player.
+    if (_disposed ||
+        (!_hasOpenedMedia && !_playbackPreparing && !_isGaplessTransitioning))
+      return;
     _playbackIntent.play();
-    if (_playbackPreparing || _disposed) return;
+    if (_playbackPreparing) return;
     final request = _playbackOperation.revision;
     await _playbackOperation.run(request, (isCurrent) async {
       if (_disposed || !_playbackIntent.playRequested) return;
@@ -2443,6 +2489,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> pause() async {
+    if (_disposed) return;
     _playbackIntent.pause();
     final request = _playbackOperation.revision;
     await _playbackOperation.run(request, (isCurrent) async {
@@ -2456,10 +2503,14 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    if (_disposed) return;
     _dynamicColorRevision++;
     _playbackIntent.pause();
     final request = _playbackOperation.begin();
     _playbackPreparing = false;
+    _preloadedPath = null;
+    _isPlaying = false;
+    PlaybackTracker().stopTracking();
     await _playbackOperation.run(request, (isCurrent) async {
       await _audioService.player.stop();
       if (_disposed || !isCurrent()) return;
@@ -2476,11 +2527,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
       _currentPlayingQueue = null;
       _currentPlayingQueueFilePaths = null;
       _currentQueueIndex = -1;
-      PlaybackTracker().stopTracking();
-      _lyricsHandler.clearLyrics();
       _currentPosition = Duration.zero;
       _totalDuration = Duration.zero;
-      _isPlaying = false;
+      _lyricsHandler.clearLyrics();
+      if (_disposed || !isCurrent()) return;
       await savePlaybackState();
       if (!_disposed && isCurrent()) notifyListeners();
     });
@@ -2816,33 +2866,42 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   void updateGaplessMode(bool enabled) {
+    if (_disposed) return;
     _gaplessEnabled = enabled;
     if (enabled) {
       _audioService.enableGapless();
       _refreshGaplessNext();
     } else {
       _audioService.disableGapless();
-      _audioService.replaceNext(null);
+      _refreshGaplessNext(clear: true);
     }
     notifyListeners();
   }
 
-  void _refreshGaplessNext() {
-    if (!_gaplessEnabled || _disposed) return;
+  void _refreshGaplessNext({bool clear = false}) {
+    if (!_hasOpenedMedia || (!_gaplessEnabled && !clear)) return;
     final request = _playbackOperation.revision;
     unawaited(
       _playbackOperation.run(request, (isCurrent) async {
-        if (!_disposed && isCurrent()) await _refreshGaplessNextNow();
+        if (isCurrent()) await _refreshGaplessNextNow();
       }),
     );
   }
 
   Future<void> _refreshGaplessNextNow() async {
-    if (!_gaplessEnabled || _disposed) return;
+    if (!_hasOpenedMedia) return;
     // index 1 is already audible: never remove it as an old preload. Its
     // playlist event will advance the logical cursor and trim index 0.
-    if (_audioService.player.state.playlist.index == 1) return;
-    await _audioService.replaceNext(_peekNextPath());
+    final request = _playbackOperation.revision;
+    final next = _gaplessEnabled ? _peekNextPath() : null;
+    bool active() =>
+        _hasOpenedMedia &&
+        _playbackOperation.isCurrent(request) &&
+        _audioService.player.state.playlist.index == 0 &&
+        (_gaplessEnabled ? _peekNextPath() : null) == next;
+    if (!active()) return;
+    await _audioService.replaceNext(next, shouldContinue: active);
+    if (active()) _preloadedPath = next;
   }
 
   @visibleForTesting
@@ -2868,34 +2927,48 @@ class PlaylistContentNotifier extends ChangeNotifier {
   }
 
   Future<void> _handleGaplessTransition() async {
-    if (_isGaplessTransitioning || _playbackPreparing || _disposed) return;
-    _dynamicColorRevision++;
-    _isGaplessTransitioning = true;
-    final pauseAtBoundary = _stopAfterQueue && _isQueueBoundary;
-    if (pauseAtBoundary) _playbackIntent.pause();
-    final request = _playbackOperation.begin();
-    var nextIndex = _peekNextIndex();
+    // An index-1 transition may already be audible after gapless is disabled.
+    // Reconcile it once, while the later preload remains conditional below.
+    if (!_hasOpenedMedia || _isGaplessTransitioning) return;
+    final playlist = _playingPlaylist;
     final paths = _isUsingQueue
         ? _currentPlayingQueueFilePaths
         : _playingPlaylist?.songFilePaths;
-    // A list edit can change the predicted successor after mpv has already
-    // entered the old preload. Commit the native item's actual identity.
-    final native = _audioService.player.state.playlist;
-    if (paths != null && native.index == 1 && native.items.length >= 2) {
-      final enteredIdentity = _playingIdentity(native.items[1].uri);
-      final enteredIndex = paths.indexWhere(
-        (path) => _playingIdentity(path) == enteredIdentity,
-      );
-      if (enteredIndex >= 0) nextIndex = enteredIndex;
-    }
-    if (paths == null || nextIndex < 0 || nextIndex >= paths.length) {
-      _isGaplessTransitioning = false;
-      return;
-    }
-    final path = paths[nextIndex];
     final previousIndex = _isUsingQueue
         ? _currentQueueIndex
         : _playingSongIndex;
+    final native = _audioService.player.state.playlist;
+    final preload = _preloadedPath;
+    if (paths == null ||
+        previousIndex < 0 ||
+        previousIndex >= paths.length ||
+        native.index != 1 ||
+        native.items.length != 2 ||
+        preload == null)
+      return;
+    final from = _playingIdentity(native.items.first.uri);
+    final to = _playingIdentity(native.items.last.uri);
+    if (from != _playingIdentity(paths[previousIndex]) ||
+        from != _playingIdentity(_currentSong!.filePath) ||
+        to != _playingIdentity(preload))
+      return;
+    // A list edit can change the predicted successor after mpv has already
+    // entered the old preload. Commit the native item's actual identity.
+    var nextIndex = _peekNextIndex();
+    if (nextIndex < 0 ||
+        nextIndex >= paths.length ||
+        _playingIdentity(paths[nextIndex]) != to) {
+      nextIndex = paths.indexWhere((path) => _playingIdentity(path) == to);
+      if (nextIndex < 0) return;
+    }
+    final path = paths[nextIndex];
+    _dynamicColorRevision++;
+    final pauseAtBoundary = _stopAfterQueue && _isQueueBoundary;
+    if (pauseAtBoundary) _playbackIntent.pause();
+    final request = _playbackOperation.begin();
+    _gaplessRequest = request;
+    _openedRequest = request;
+    _preloadedPath = null;
     final startsNewShuffleCycle =
         _playMode == PlayMode.shuffle &&
         _shuffledIndices.isNotEmpty &&
@@ -2913,18 +2986,40 @@ class PlaylistContentNotifier extends ChangeNotifier {
     } else {
       _playingSongIndex = nextIndex;
     }
+    bool active() {
+      if (_disposed ||
+          !_playbackOperation.isCurrent(request) ||
+          !identical(playlist, _playingPlaylist))
+        return false;
+      final queue = _isUsingQueue
+          ? _currentPlayingQueueFilePaths
+          : playlist?.songFilePaths;
+      final cursor = _isUsingQueue ? _currentQueueIndex : _playingSongIndex;
+      return queue != null &&
+          cursor >= 0 &&
+          cursor < queue.length &&
+          _playingIdentity(queue[cursor]) == to;
+    }
+
+    bool stillEntered() =>
+        active() && _audioService.player.state.playlist == native;
     try {
-      await _playbackOperation.run(request, (isCurrent) async {
-        bool active() => !_disposed && isCurrent();
-        if (pauseAtBoundary && !_playbackIntent.playRequested) {
+      if (pauseAtBoundary) {
+        await _playbackOperation.run(request, (_) async {
+          if (!stillEntered() || _playbackIntent.playRequested) return;
           // A native transition may beat removal of the final preload. Keep
           // native/logical identity aligned, but stop output at this boundary.
           await _audioService.player.pause();
-          if (!active()) return;
+          if (!stillEntered()) return;
           _isPlaying = false;
-        }
-        final song = await _prepareSongForPlayback(path);
-        if (!active()) return;
+        });
+        if (!stillEntered()) return;
+      }
+      // Slow artwork/metadata reads must not block stop or a manual selection.
+      final song = await _prepareSongForPlayback(path);
+      if (!stillEntered()) return;
+      await _playbackOperation.run(request, (_) async {
+        if (!stillEntered()) return;
         await _audioService.player.setMediaSession(
           MediaSession(
             appName: 'MyuneMusic',
@@ -2935,7 +3030,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
             autoApplyPlaylistNavigation: false,
           ),
         );
-        if (!active()) return;
+        if (!stillEntered()) return;
         final oldPath = _currentSong?.normalizedPath;
         _currentSong = song;
         _evictableCoverPaths.remove(song.normalizedPath);
@@ -2946,19 +3041,22 @@ class PlaylistContentNotifier extends ChangeNotifier {
           _scheduleCoverEviction();
         }
         _lyricsHandler.clearLyrics();
+        if (!stillEntered()) return;
         unawaited(_lyricsHandler.loadLyricsForSong(song.filePath));
         unawaited(extractAndApplyDynamicColor(song.albumArt));
         PlaybackTracker().startTracking(song);
         if (!_playbackIntent.playRequested) PlaybackTracker().pauseTracking();
+        if (!stillEntered()) return;
         await _audioService.removeFirst();
         if (!active()) return;
         final next = _peekNextPath();
-        if (_playbackIntent.playRequested && next != null) {
+        if (_gaplessEnabled && _playbackIntent.playRequested && next != null) {
           // removeFirst has already trimmed the native list. Append directly:
           // the asynchronously published PlayerState may still report index 1.
           await _audioService.player.add(
             Media(RemoteMediaRegistry.normalizePlayablePath(next)),
           );
+          if (active()) _preloadedPath = next;
         }
         if (!active()) return;
         await savePlaybackState();
@@ -2969,7 +3067,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
         unawaited(_writeErrorToLog('无缝切歌失败', error));
       }
     } finally {
-      _isGaplessTransitioning = false;
+      if (_gaplessRequest == request) _gaplessRequest = null;
     }
   }
 
@@ -3124,7 +3222,6 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
       // 更新队列索引
       _currentQueueIndex = prevIndex;
-      _isAutoPlaying = false;
       await _startPlaybackNow();
       return;
     }
@@ -3159,7 +3256,6 @@ class PlaylistContentNotifier extends ChangeNotifier {
 
     // 更新播放索引
     _playingSongIndex = prevIndex;
-    _isAutoPlaying = false;
     await _startPlaybackNow();
   }
 
@@ -3460,10 +3556,11 @@ class PlaylistContentNotifier extends ChangeNotifier {
           ),
         );
         if (!active()) return;
+        final preload = _gaplessEnabled ? _peekNextPath() : null;
         if (_gaplessEnabled) {
           await _audioService.playSongGapless(
             songFilePath,
-            nextPath: _peekNextPath(),
+            nextPath: preload,
             pitch: _currentPitch,
             rate: _currentPlaybackRate,
             eqGains: _equalizerGains,
@@ -3487,6 +3584,10 @@ class PlaylistContentNotifier extends ChangeNotifier {
         if (!active()) return;
         final oldSongPath = _currentSong?.normalizedPath;
         _currentSong = songToPlay;
+        _openedRequest = request;
+        _preloadedPath = preload;
+        _isPlaying =
+            _playbackIntent.playRequested && _audioService.player.state.playing;
         // The queue can be reordered while metadata/native open is pending.
         // Align to the committed path before saving or choosing its successor.
         final currentPaths = _isUsingQueue
@@ -3510,7 +3611,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
           if (alignedIndex != previousIndex && _playMode == PlayMode.shuffle) {
             _generateShuffledIndices(count: currentPaths.length);
           }
-          _refreshGaplessNext();
+          if (preload != (_gaplessEnabled ? _peekNextPath() : null)) {
+            _refreshGaplessNext(clear: !_gaplessEnabled);
+          }
         }
         _evictableCoverPaths.remove(songToPlay.normalizedPath);
         if (oldSongPath != null &&
@@ -3520,6 +3623,7 @@ class PlaylistContentNotifier extends ChangeNotifier {
           _scheduleCoverEviction();
         }
         _lyricsHandler.clearLyrics();
+        if (!active()) return;
         unawaited(_lyricsHandler.loadLyricsForSong(songToPlay.filePath));
         unawaited(extractAndApplyDynamicColor(songToPlay.albumArt));
         PlaybackTracker().startTracking(songToPlay);
@@ -3748,6 +3852,9 @@ class PlaylistContentNotifier extends ChangeNotifier {
           _playingSongIndex = index;
         }
         _currentSong = song;
+        _openedRequest = request;
+        _isPlaying =
+            _playbackIntent.playRequested && _audioService.player.state.playing;
         _evictableCoverPaths.remove(song.normalizedPath);
         final order = state.shuffleOrder;
         if (order != null &&
