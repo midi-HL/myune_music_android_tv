@@ -54,6 +54,8 @@ jobs:
         run: python3 -m unittest discover -s tools -p 'test_*.py' -v
       - name: Test Android APK verification gates
         run: python3 ci/test_verify_android_apk.py
+      - name: Test Android ABI Gradle configuration
+        run: python3 ci/test_configure_android_abi.py
 
   build:
     needs: test
@@ -140,35 +142,12 @@ jobs:
               --no-pub .
           fi
           mv pubspec.lock.bak pubspec.lock
-          # Constrain Android packaging and native dependency variants to the
-          # same ABI as Flutter/Rust. --target-platform alone still allowed
-          # several AAR-provided shared libraries for other ABIs into the APK.
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-
-          gradle = Path("android/app/build.gradle.kts")
-          text = gradle.read_text(encoding="utf-8")
-          marker = "        // android-port:abi-filter\n"
-          block = (
-              marker
-              + "        ndk {\n"
-              + '            abiFilters.add(System.getenv("ANDROID_ABI") '
-              + '?: error("ANDROID_ABI must be set"))\n'
-              + "        }\n"
-          )
-          if marker in text:
-              if block not in text:
-                  raise SystemExit("existing Android ABI filter differs from this workflow")
-              print("Android ABI filter already configured")
-          else:
-              anchor = "    defaultConfig {\n"
-              if text.count(anchor) != 1:
-                  raise SystemExit("cannot locate exactly one android defaultConfig block")
-              text = text.replace(anchor, anchor + block, 1)
-              gradle.write_text(text, encoding="utf-8")
-              print("configured Android ABI filter:", os.environ["ANDROID_ABI"])
-          PY
+          # Keep Rust/NDK compilation and packaged JNI libraries on one ABI.
+          # --target-platform and ndk.abiFilters alone do not exclude JNI .so files
+          # contributed by AAR dependencies.
+          python3 ci/configure_android_abi.py \
+            --gradle android/app/build.gradle.kts \
+            --abi "$ANDROID_ABI"
           # 注入 SAF / ContentResolver 原生通道（目录树选择、持久权限、递归音频枚举）。
           mkdir -p android/app/src/main/kotlin/com/midihl/myune_music_android
           cp ci/MainActivity.kt \
