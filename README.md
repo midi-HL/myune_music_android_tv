@@ -454,3 +454,13 @@ git revert <commit>               # 保留审计轨迹地撤销某次改动
 - [mpv_audio_kit](https://github.com/ales-drnz/mpv_audio_kit)（BSD-3-Clause）与 mpv / FFmpeg 社区
 - [lyricGeter](https://github.com/WisteriaZy/lyricGeter) — 歌词获取与解析逻辑参考
 - 小米 MiSans 字体、Flutter / Rust / Dart 开源社区
+
+## libmpv / FFmpeg 源码要约（Source Offer）
+
+本应用 APK 内含预编译 `libmpv.so`（构建时由 mpv_audio_kit 从 release `libmpv-r13` 下载）。mpv 与 FFmpeg 的对应源码：
+
+- mpv: https://github.com/mpv-player/mpv
+- FFmpeg: https://github.com/FFmpeg/FFmpeg
+- libmpv 预编译来源与版本：`libmpv-r13`，见 `THIRD_PARTY_NOTICES.md` 中 mpv_audio_kit 的锁定 commit 与下载说明。
+
+mpv 主体为 GPL v2+（部分构建为 LGPL v2.1+），FFmpeg 许可取决于构建配置。分发 APK 时按 GPL/LGPL 提供许可证文本、版权声明与上述对应源码获取方式；如需与所分发二进制严格对应的源码包，请通过本仓库 Issues 联系，将提供对应版本源码或书面要约。本声明不改变本仓库源码的 Apache-2.0 许可。
