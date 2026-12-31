@@ -162,7 +162,7 @@ SAF 文件访问、TV 桌面入口与品牌、遥控器 / 键盘 / 手柄输入�
 | --- | --- |
 | 本改版开发者 / 维护者 | **辰星 \| Edwin 3J \| HLmidi** |
 | GitHub | [github.com/midi-HL](https://github.com/midi-HL) |
-| 联系方式 | [t.me/Edwin_hlcx](https://t.me/Edwin_hlcx) |
+| 联系方式 | [t.me/HLmidi](https://t.me/HLmidi) |
 | 上游原作者 | `xiaobaimc`（原仓库版权与许可归其所有） |
 
 应用内「设置 → 常规 → 应用信息与说明 → 关于信息」展示的也是这份信息，取自
